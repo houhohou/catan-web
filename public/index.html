@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>카탄 · 나 vs AI</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <section id="start">
+    <h1>카탄</h1>
+    <p class="sub">오리지널 · 나 vs AI</p>
+    <div class="choices">
+      <button class="big" data-n="3">3인<br><small>나 + AI 2명</small></button>
+      <button class="big" data-n="4">4인<br><small>나 + AI 3명</small></button>
+    </div>
+    <p class="hint">먼저 마을 2개와 도로 2개를 놓고, 승점 10점을 먼저 만들면 이깁니다.</p>
+  </section>
+
+  <main id="game" hidden>
+    <div id="board-wrap">
+      <div id="banner"></div>
+      <svg id="board" viewBox="-335 -300 670 600" role="img" aria-label="카탄 보드"></svg>
+    </div>
+    <aside id="side"></aside>
+  </main>
+
+  <div id="modal" hidden></div>
+  <div id="toast" hidden></div>
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>
