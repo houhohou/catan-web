@@ -779,9 +779,10 @@ function renderSide() {
       h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
     ),
     h('div', { class: 'hand' }, RES.map((r) =>
-      h('div', { class: 'chip' + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} · 은행 ${g.tradeRatio(ME, r)}:1` },
-        h('span', { class: 'ico' }, RES_ICON[r]), h('b', {}, me.res[r]), h('small', {}, RES_KO[r])),
+      h('div', { class: `rcard r-${r}` + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} · 은행 ${g.tradeRatio(ME, r)}:1` },
+        h('b', {}, me.res[r]), h('span', { class: 'ico' }, RES_ICON[r]), h('small', {}, RES_KO[r])),
     )),
+    h('div', { class: 'pieces' }, `남은 말 · 도로 ${me.pieces.road} · 마을 ${me.pieces.settlement} · 도시 ${me.pieces.city}${g.variant === 'seafarers' ? ` · 배 ${me.pieces.ship}` : ''}`),
     h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
 
