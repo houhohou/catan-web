@@ -84,3 +84,80 @@ console.log('난이도·저장·통계 테스트 통과');
   assert.ok(checked > 0);
   console.log('ok   생산 기록: 타일별로 받은 사람과 자원이 남는다');
 }
+
+// 가장 긴 도로: 개수가 아니라 끊기지 않고 이어진 길이로 센다
+{
+  const g = new Game({ numPlayers: 3, rng: mulberry32(21), humans: [] });
+  const edges = Object.values(g.board.edges);
+  const edgesAt = (v) => edges.filter((E) => E.a === v || E.b === v);
+  // 한 번 지난 교차점을 다시 밟지 않는 n칸짜리 길을 찾는다
+  const findPath = (n, banned) => {
+    const walk = (v, seen, path) => {
+      if (path.length === n) return path;
+      for (const E of edgesAt(v)) {
+        const next = E.a === v ? E.b : E.a;
+        if (seen.has(next) || banned.has(next)) continue;
+        const found = walk(next, new Set([...seen, next]), [...path, E]);
+        if (found) return found;
+      }
+      return null;
+    };
+    for (const v of Object.keys(g.board.vertices)) {
+      if (banned.has(v)) continue;
+      const found = walk(v, new Set([v]), []);
+      if (found) return found;
+    }
+    return null;
+  };
+  const touched = (list) => new Set(list.flatMap((E) => [E.a, E.b]));
+
+  // 서로 떨어진 도로 5개: 길이는 1, 카드는 없다
+  const apart = [];
+  for (const E of edges) {
+    if (apart.length === 5) break;
+    const used = touched(apart);
+    if (!used.has(E.a) && !used.has(E.b)) apart.push(E);
+  }
+  assert.equal(apart.length, 5);
+  apart.forEach((E) => (g.roads[E.id] = 0));
+  g.updateLongest();
+  assert.equal(g.players[0].longestRoad, 1);
+  assert.equal(g.longestHolder, -1, '떨어진 도로 5개로는 카드를 받지 못한다');
+
+  // 이어진 도로 4개: 아직 카드는 없다
+  apart.forEach((E) => delete g.roads[E.id]);
+  const five = findPath(5, new Set());
+  assert.ok(five);
+  five.slice(0, 4).forEach((E) => (g.roads[E.id] = 0));
+  g.updateLongest();
+  assert.equal(g.players[0].longestRoad, 4);
+  assert.equal(g.longestHolder, -1);
+
+  // 이어진 도로 5개: 카드를 받는다
+  g.roads[five[4].id] = 0;
+  g.updateLongest();
+  assert.equal(g.players[0].longestRoad, 5);
+  assert.equal(g.longestHolder, 0);
+
+  // 다른 사람이 이어진 도로 5개: 동점이라 카드는 그대로
+  const six = findPath(6, touched(five));
+  assert.ok(six);
+  six.slice(0, 5).forEach((E) => (g.roads[E.id] = 1));
+  g.updateLongest();
+  assert.equal(g.players[1].longestRoad, 5);
+  assert.equal(g.longestHolder, 0, '동점이면 먼저 가진 사람이 지킨다');
+
+  // 다른 사람이 이어진 도로 6개: 카드가 넘어간다
+  g.roads[six[5].id] = 1;
+  g.updateLongest();
+  assert.equal(g.players[1].longestRoad, 6);
+  assert.equal(g.longestHolder, 1);
+
+  // 길 중간에 상대 마을이 서면 길이 끊긴다
+  const mid = six[2].a === six[3].a || six[2].a === six[3].b ? six[2].a : six[2].b;
+  g.buildings[mid] = { owner: 2, type: 'settlement' };
+  g.updateLongest();
+  assert.equal(g.players[1].longestRoad, 3);
+  assert.equal(g.longestHolder, 0, '끊기면 5칸인 사람에게 카드가 돌아간다');
+  console.log('ok   가장 긴 도로: 이어진 길이로 세고, 6칸이 5칸을 넘으면 넘어간다');
+}
