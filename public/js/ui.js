@@ -240,7 +240,6 @@ let game = null;
 let mode = null; // 'road' | 'settlement' | 'city' (내 차례에 짓기 위해 고른 것)
 let aiTimer = null;
 let modalKind = null;
-let logShown = 0;
 let spectate = false;
 let selectedShip = null;
 
@@ -253,7 +252,6 @@ function startGame(n, seed, variant = 'base') {
   game = new GameType({ numPlayers: n, rng, humans: spectate ? [] : [ME] });
   mode = null;
   selectedShip = null;
-  logShown = 0;
   closeModal();
   $('#start').hidden = true;
   $('#game').hidden = false;
@@ -312,6 +310,7 @@ function render() {
   renderBoard();
   renderSide();
   renderBanner();
+  renderLiveLog();
   if (!spectate && game.phase === 'discard' && game.pendingDiscard[ME] !== undefined && !modalKind) openDiscard();
   if (!spectate && game.phase === 'gold' && game.pendingGold?.[ME] !== undefined && !modalKind) openGoldChoice();
   if (!spectate && game.phase === 'chooseThreat' && game.current === ME && !modalKind) openThreatChoice();
@@ -597,6 +596,42 @@ function renderBanner() {
   $('#banner').textContent = bannerText();
 }
 
+function logKind(text) {
+  if (text.includes('승리') || text.includes('점수 카드') || text.includes('특별 승점') || text.includes('최대 기사단')) return 'score';
+  if (text.startsWith('🎲')) return 'dice';
+  if (text.includes('거래') || text.startsWith('🤝')) return 'trade';
+  if (text.includes('지었습니다') || text.includes('업그레이드') || text.includes('배를 만들') || text.includes('배를 이동')) return 'build';
+  if (text.includes('도둑') || text.includes('해적') || text.includes('버렸습니다')) return 'danger';
+  if (text.trimStart().startsWith('AI') || text.trimStart().startsWith('나')) return 'event';
+  return 'resource';
+}
+
+function renderLiveLog() {
+  const panel = $('#live-log');
+  const start = Math.max(0, game.log.length - 100);
+  const entries = game.log.slice(start);
+  const list = h(
+    'div',
+    { id: 'live-log-list', 'aria-live': 'polite' },
+    entries.length
+      ? entries.map((text, i) => h(
+          'div',
+          { class: `log-entry ${logKind(text)}${i === entries.length - 1 ? ' newest' : ''}` },
+          h('span', { class: 'log-number' }, String(start + i + 1).padStart(2, '0')),
+          h('span', { class: 'log-text' }, text.trimStart()),
+        ))
+      : h('div', { class: 'log-empty' }, '게임이 시작되면 기록이 표시됩니다.'),
+  );
+  panel.replaceChildren(
+    h('div', { class: 'log-header' },
+      h('div', {}, h('span', { class: 'live-dot' }), h('b', {}, '실시간 기록')),
+      h('span', { class: 'log-count' }, `${game.log.length}개`),
+    ),
+    list,
+  );
+  list.scrollTop = list.scrollHeight;
+}
+
 function renderSide() {
   const g = game;
   const side = $('#side');
@@ -680,13 +715,7 @@ function renderSide() {
     h('div', { class: 'sub', style: 'margin-top:8px;font-size:11px;color:#9bb4c4' }, `비용 · 도로 🧱🪵${g.variant === 'seafarers' ? ' · 배 🪵🐑' : ''} · 마을 🧱🪵🐑🌾 · 도시 🌾🌾⛏️⛏️⛏️ · 발전카드 🐑🌾⛏️`),
   );
 
-  // 기록
-  const logBox = h('div', { id: 'log' }, g.log.slice(-80).map((t) => h('div', {}, t)));
-  const logCard = h('div', { class: 'card' }, h('h4', {}, '기록'), logBox);
-
-  side.replaceChildren(players, hand, actions, logCard);
-  logBox.scrollTop = logBox.scrollHeight;
-  logShown = g.log.length;
+  side.replaceChildren(players, hand, actions);
 }
 
 // ------------------------------------------------------------ 도둑

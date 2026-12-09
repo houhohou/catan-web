@@ -45,6 +45,24 @@ button.big small { font-size: 14px; color: var(--muted); }
 
 #game { display: flex; height: 100%; gap: 10px; padding: 10px; }
 #board-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+#board-stage { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 8px; }
+#live-log { min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: #122f42; border: 1px solid #2b607d; border-radius: 12px; }
+.log-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 12px; border-bottom: 1px solid #2b607d; background: #183d54; font-size: 13px; }
+.log-header > div { display: flex; align-items: center; gap: 7px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #5ce09b; box-shadow: 0 0 0 4px #5ce09b1f; }
+.log-count { color: var(--muted); font-size: 11px; }
+#live-log-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; scrollbar-width: thin; }
+.log-entry { display: grid; grid-template-columns: 23px 1fr; gap: 6px; align-items: start; margin: 3px 0; padding: 7px 7px 7px 5px; border-left: 3px solid #4e7186; border-radius: 5px; background: #17384c; font-size: 11px; line-height: 1.4; color: #d4e4ec; }
+.log-entry.newest { background: #1d485f; }
+.log-entry.dice { border-left-color: #f2c94c; }
+.log-entry.trade { border-left-color: #62c7dc; }
+.log-entry.build { border-left-color: #ee9046; }
+.log-entry.score { border-left-color: #ffd34e; color: #fff0a8; }
+.log-entry.danger { border-left-color: #e96767; }
+.log-entry.resource { border-left-color: #72bb69; }
+.log-number { color: #6e91a4; font-size: 9px; padding-top: 2px; text-align: right; font-variant-numeric: tabular-nums; }
+.log-text { min-width: 0; overflow-wrap: anywhere; }
+.log-empty { padding: 18px 10px; color: var(--muted); font-size: 11px; text-align: center; }
 #banner { background: var(--panel); border-radius: 10px; padding: 10px 14px; font-size: 17px; font-weight: 600; min-height: 44px; }
 #board { flex: 1; min-height: 0; width: 100%; background: #216f94; border: 2px solid #2f86aa; border-radius: 12px; }
 #board .board-tile { transition: filter 120ms ease; }
@@ -74,8 +92,6 @@ button.info { padding: 3px 7px; font-size: 11px; border-radius: 999px; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .actions .wide { grid-column: 1 / -1; }
 .dice { font-size: 18px; text-align: center; min-height: 28px; }
-#log { height: 190px; overflow-y: auto; font-size: 12px; line-height: 1.55; color: #cfe0ea; }
-#log div { padding: 1px 0; }
 
 #modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 12px; }
 #modal .box { background: var(--panel); border-radius: 14px; padding: 18px 20px; max-width: 480px; width: 100%; max-height: 90vh; overflow-y: auto; }
@@ -102,6 +118,8 @@ button.info { padding: 3px 7px; font-size: 11px; border-radius: 999px; }
 @media (max-width: 900px) {
   .variant-grid { grid-template-columns: 1fr; }
   #game { flex-direction: column; height: auto; }
-  #board { height: 70vw; flex: none; }
+  #board-stage { grid-template-columns: 1fr; grid-template-areas: "board" "log"; }
+  #board { grid-area: board; height: 70vw; flex: none; }
+  #live-log { grid-area: log; height: 250px; }
   #side { width: 100%; }
 }
