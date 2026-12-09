@@ -1,6 +1,7 @@
 import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand, iga } from './game.js';
 import { SeafarersGame } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
+import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
 import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
 
 const ME = 0;
@@ -38,6 +39,8 @@ let aiTimer = null;
 let modalKind = null;
 let spectate = false;
 let selectedShip = null;
+let selectedKnight = null;
+let picker = null; // 진보 카드 대상 고르기: { v | e | hx: [...], text, on(choice) }
 let seen = null; // 직전 화면 상태. 바뀐 부분에만 효과(주사위, 소리, 말풍선)를 낸다.
 let built = null; // 직전 화면의 말 목록. 새로 놓인 말을 찾는 데 쓴다.
 let recent = { edges: [], verts: [] }; // 가장 최근에 놓인 말 (보드에 고리로 표시)
@@ -56,7 +59,8 @@ const SPEEDS = {
   fast: { label: '⏩ 빠르게', k: 0.35 },
 };
 const LEVEL_KO = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const VARIANT_KO = { base: '오리지널', seafarers: '항해사 확장' };
+const VARIANT_KO = { base: '오리지널', seafarers: '항해사 확장', ck: '도시와 기사' };
+const GAME_TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame };
 
 // localStorage 값은 믿지 않는다. 읽은 뒤 허용된 값인지 다시 확인한다.
 function loadJSON(key) {
@@ -80,13 +84,15 @@ const validSave = (save) =>
 // ------------------------------------------------------------ 시작
 
 function newGame(variant, n, level, seed) {
-  const GameType = variant === 'seafarers' ? SeafarersGame : Game;
+  const GameType = GAME_TYPES[variant] || Game;
   return new GameType({ numPlayers: n, rng: seed ? mulberry32(seed) : Math.random, humans: spectate ? [] : [ME], aiLevel: level });
 }
 
 function enterGame() {
   mode = null;
+  picker = null;
   selectedShip = null;
+  selectedKnight = null;
   seen = null;
   built = null;
   recent = { edges: [], verts: [] };
@@ -162,6 +168,7 @@ function renderStart() {
     h('div', { class: 'opt' }, h('h3', {}, '게임'), seg('variant', [
       ['base', '🏝️ 오리지널', '기본 섬 · 승점 10점'],
       ['seafarers', '⛵ 항해사 확장', '배·해적·금광 · 승점 14점'],
+      ['ck', '🏰 도시와 기사', '기사·야만인·대도시 · 승점 13점'],
     ])),
     h('div', { class: 'opt' }, h('h3', {}, '인원'), seg('players', [
       [3, '3인', '나 + AI 2명'],
@@ -214,6 +221,7 @@ function act(fn) {
   if (!r.ok) toast(r.error);
   else {
     mode = null;
+    picker = null;
     selectedShip = null;
   }
   render();
@@ -225,6 +233,7 @@ function act(fn) {
 function render() {
   if (!game) return;
   if (mode && (game.phase !== 'main' || game.waitingFor() !== ME)) mode = null;
+  if (mode !== 'pick') picker = null;
   trackRecent();
   // 새로 굴렸을 때만 큰 강조를 켠다. 이어하기로 들어온 첫 화면에서는 켜지 않는다.
   let litFresh = false;
@@ -240,12 +249,17 @@ function render() {
   effects();
   renderSide();
   renderBanner();
+  renderCkHud();
   renderLiveLog();
   autosave();
   if (!spectate && game.phase === 'discard' && game.pendingDiscard[ME] !== undefined && !modalKind) openDiscard();
   if (!spectate && game.phase === 'gold' && game.pendingGold?.[ME] !== undefined && !modalKind) openGoldChoice();
   if (!spectate && game.phase === 'chooseThreat' && game.current === ME && !modalKind) openThreatChoice();
   if (!spectate && game.phase === 'tradeResponse' && game.pendingTrade?.to === ME && !modalKind) openAITrade();
+  if (!spectate && game.variant === 'ck' && game.phase === 'pending' && game.waitingFor() === ME && !modalKind) {
+    const info = game.pendingInfo();
+    if (info && info.type !== 'vertex') openPending(info);
+  }
   if (game.phase === 'gameOver' && modalKind !== 'over') openGameOver();
 }
 
@@ -253,7 +267,10 @@ function render() {
 function trackRecent() {
   const now = {
     edges: new Set([...Object.keys(game.roads), ...Object.keys(game.ships || {})]),
-    verts: new Map(Object.entries(game.buildings).map(([k, b]) => [k, b.type])),
+    verts: new Map([
+      ...Object.entries(game.buildings).map(([k, b]) => [k, b.type]),
+      ...Object.entries(game.knights || {}).map(([k, kn]) => [k, `knight${kn.owner}-${kn.level}`]),
+    ]),
     roll: game.rollCount,
   };
   if (built) {
@@ -275,6 +292,10 @@ function vertexPips(vk) {
 
 function hotspots() {
   if (!game || game.phase === 'gameOver' || spectate || game.waitingFor() !== ME) return {};
+  if (game.variant === 'ck') {
+    const ck = ckHotspots();
+    if (ck) return ck;
+  }
   switch (game.phase) {
     case 'setupSettlement':
       return { v: game.legalSetupVertices(), onV: (v) => act(() => game.placeSetupSettlement(ME, v)) };
@@ -304,6 +325,27 @@ function hotspots() {
       return {};
     default:
       return {};
+  }
+}
+
+// 도시와 기사: 누를 수 있는 곳
+function ckHotspots() {
+  const g = game;
+  if (g.phase === 'pending') {
+    const info = g.pendingInfo();
+    return info?.type === 'vertex' ? { v: info.options, onV: (v) => act(() => g.resolve(ME, v)) } : {};
+  }
+  if (g.phase !== 'main') return null;
+  if (mode === 'pick' && picker) return { v: picker.v, e: picker.e, hx: picker.hx, onV: picker.on, onE: picker.on, onH: picker.on };
+  switch (mode) {
+    case 'knight': return { v: g.knightSpots(ME), onV: (v) => act(() => g.buildKnight(ME, v)) };
+    case 'activate': return { v: g.ownKnights(ME).filter((v) => !g.knights[v].active), onV: (v) => act(() => g.activateKnight(ME, v)) };
+    case 'promote': return { v: g.ownKnights(ME).filter((v) => g.canPromote(ME, v)), onV: (v) => act(() => g.promoteKnight(ME, v)) };
+    case 'wall': return { v: g.wallSpots(ME), onV: (v) => act(() => g.buildWall(ME, v)) };
+    case 'chase': return { v: g.chaseSpots(ME), onV: (v) => act(() => g.chaseRobber(ME, v)) };
+    case 'knightFrom': return { v: g.ownKnights(ME).filter((v) => g.knightMoves(ME, v).length), onV: (v) => { selectedKnight = v; mode = 'knightTo'; render(); } };
+    case 'knightTo': return { v: g.knightMoves(ME, selectedKnight), onV: (v) => act(() => g.moveKnight(ME, selectedKnight, v)) };
+    default: return null;
   }
 }
 
@@ -528,19 +570,66 @@ function renderBoard(litFresh = false) {
     );
   }
 
+  // 도시와 기사: 상인
+  if (game.merchant) {
+    const hex = B.hexes[game.merchant.hex];
+    const mx = hex.x * S + 27;
+    const my = hex.y * S + 22;
+    svg.append(s('g', { 'pointer-events': 'none' },
+      s('circle', { cx: mx, cy: my, r: 11, fill: '#fff3c4', stroke: PLAYER_PALETTES[game.merchant.owner].fill, 'stroke-width': 3.5 }),
+      s('circle', { cx: mx, cy: my, r: 12.8, fill: 'none', stroke: '#2a1f16', 'stroke-width': 1.2 }),
+      s('text', { x: mx, y: my + 4.5, 'text-anchor': 'middle', 'font-size': 12 }, '💰'),
+    ));
+  }
+
   // 마을, 도시
   for (const [vk, b] of Object.entries(game.buildings)) {
     const [x, y] = P(B.vertices[vk]);
     const palette = PLAYER_PALETTES[b.owner];
+    const metro = game.metroAt ? game.metroAt(vk) : null;
+    if (metro) {
+      // 대도시: 발전 색 받침
+      svg.append(s('g', { transform: `translate(${x},${y})`, 'pointer-events': 'none' },
+        s('path', { d: 'M-27 15 V-10 Q-27 -30 0 -32 Q27 -30 27 -10 V15 Z', fill: TRACK_COLOR[metro], stroke: '#2a1f16', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }),
+        s('path', { d: 'M-23 12 V-9 Q-23 -26 0 -28 Q23 -26 23 -9 V12 Z', fill: '#fff6d8', opacity: 0.55 }),
+      ));
+    }
+    if (game.walls?.[vk]) {
+      // 성벽: 도시 발치의 돌담
+      svg.append(s('g', { transform: `translate(${x},${y})`, 'pointer-events': 'none' },
+        s('path', { d: 'M-26 17 V7 h6 v3 h5 v-3 h6 v3 h5 v-3 h8 v3 h5 v-3 h6 v3 h5 v-3 h6 V17 Z', fill: '#a9a297', stroke: '#2a1f16', 'stroke-width': 1.3, 'stroke-linejoin': 'round' }),
+        s('path', { d: 'M-26 13 H26 M-14 13 V17 M0 13 V17 M14 13 V17', fill: 'none', stroke: '#2a1f16', 'stroke-width': 0.7, opacity: 0.6 }),
+      ));
+    }
     const piece = s('g', { transform: `translate(${x},${y})`, class: `building-piece ${b.type}`, 'pointer-events': 'none' });
     if (b.type === 'city') drawCity(piece, palette);
     else drawSettlement(piece, palette);
+    svg.append(piece);
+    if (metro) {
+      svg.append(s('path', { transform: `translate(${x},${y - 46})`, d: 'M-8 5 L-9 -4 L-4 0 L0 -6 L4 0 L9 -4 L8 5 Z', fill: '#ffd23f', stroke: '#2a1f16', 'stroke-width': 1.2, 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
+    }
+  }
+
+  // 도시와 기사: 기사 (깨어 있으면 제 색, 잠들면 어두운 색)
+  for (const [vk, k] of Object.entries(game.knights || {})) {
+    const [x, y] = P(B.vertices[vk]);
+    const pal = PLAYER_PALETTES[k.owner];
+    const piece = s('g', { transform: `translate(${x},${y})`, class: 'knight-piece', 'pointer-events': 'none' },
+      s('ellipse', { cx: 1, cy: 11, rx: 12, ry: 3.2, fill: '#000', opacity: 0.3 }),
+      k.active ? s('circle', { cx: 0, cy: 0, r: 15.5, fill: 'none', stroke: '#ffd23f', 'stroke-width': 3 }) : null,
+      s('circle', { cx: 0, cy: 0, r: 12, fill: k.active ? pal.fill : '#5d554b', stroke: '#2a1f16', 'stroke-width': 1.5 }),
+      k.active ? null : s('circle', { cx: 0, cy: 0, r: 9.6, fill: 'none', stroke: pal.fill, 'stroke-width': 2.4 }),
+      s('text', { x: 0, y: 5.5, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, fill: k.active ? '#1b120a' : '#e9e2d4' }, '♞'),
+    );
+    for (let i = 0; i < k.level; i++) {
+      piece.append(s('circle', { cx: (i - (k.level - 1) / 2) * 7.5, cy: -15.5, r: 3.2, fill: '#ffd23f', stroke: '#2a1f16', 'stroke-width': 1 }));
+    }
     svg.append(piece);
   }
 
   // 방금 놓인 마을·도시 둘레에 고리
   for (const vk of recent.verts) {
-    if (!game.buildings[vk]) continue;
+    if (!game.buildings[vk] && !game.knights?.[vk]) continue;
     const [x, y] = P(B.vertices[vk]);
     svg.append(
       s('circle', { cx: x, cy: y - 3, r: 27, fill: 'none', stroke: '#1b120a', 'stroke-width': 6.5, 'pointer-events': 'none' }),
@@ -597,7 +686,10 @@ function bannerText() {
     case 'setupRoad':
       return mine ? (g.variant === 'seafarers' ? '🛣️⛵ 주황 도로 또는 하늘색 배를 누르세요.' : '🛣️ 방금 놓은 마을에 이어지는 도로를 누르세요.') : `${iga(who)} 길을 놓는 중…`;
     case 'roll':
+      if (g.variant === 'ck') return mine ? '🎲 주사위를 굴리세요.' : `${who}의 차례…`;
       return mine ? '🎲 주사위를 굴리세요. (기사 카드는 굴리기 전에도 쓸 수 있어요)' : `${who}의 차례…`;
+    case 'pending':
+      return mine ? `👉 ${g.pendingInfo()?.text || '고르세요.'}` : `${iga(who)} 고르는 중…`;
     case 'discard':
       return mine ? '🃏 7이 나왔습니다. 카드를 버려야 합니다.' : `${iga(who)} 카드를 버리는 중…`;
     case 'gold':
@@ -620,6 +712,15 @@ function bannerText() {
       if (mode === 'moveShipTarget') return '⛵ 배를 옮길 새 위치를 누르세요.';
       if (mode === 'settlement') return '🏠 마을을 지을 곳을 누르세요.';
       if (mode === 'city') return '🏙️ 도시로 올릴 내 마을을 누르세요.';
+
+      if (mode === 'pick' && picker) return `📜 ${picker.text} (취소: Esc)`;
+      if (mode === 'knight') return '♞ 기사를 놓을 곳을 누르세요. 내 도로가 닿은 빈 교차점입니다.';
+      if (mode === 'activate') return '🔔 깨울 기사를 누르세요. (곡물 1)';
+      if (mode === 'promote') return '⬆ 올릴 기사를 누르세요. (양모 1, 광석 1)';
+      if (mode === 'wall') return '🧱 성벽을 지을 내 도시를 누르세요.';
+      if (mode === 'chase') return '🥷 도둑을 쫓을 기사를 누르세요.';
+      if (mode === 'knightFrom') return '♞ 옮길 기사를 누르세요. (깨어 있는 기사만)';
+      if (mode === 'knightTo') return '♞ 기사를 옮길 곳을 누르세요. 약한 상대 기사는 밀어냅니다.';
       return '내 차례입니다. 건설하거나 거래하고, 끝나면 "턴 종료"를 누르세요.';
     default:
       return '';
@@ -632,10 +733,11 @@ function renderBanner() {
 }
 
 function logKind(text) {
-  if (text.includes('승리') || text.includes('점수 카드') || text.includes('특별 승점') || text.includes('최대 기사단')) return 'score';
+  if (text.includes('승리') || text.includes('점수 카드') || text.includes('특별 승점') || text.includes('최대 기사단') || text.includes('대도시') || text.includes('수호자')) return 'score';
+  if (text.includes('야만인')) return 'danger';
   if (text.startsWith('🎲')) return 'dice';
   if (text.includes('거래') || text.startsWith('🤝')) return 'trade';
-  if (text.includes('지었습니다') || text.includes('업그레이드') || text.includes('배를 만들') || text.includes('배를 이동')) return 'build';
+  if (text.includes('지었습니다') || text.includes('업그레이드') || text.includes('배를 만들') || text.includes('배를 이동') || text.includes('모집') || text.includes('단계 「')) return 'build';
   if (text.includes('도둑') || text.includes('해적') || text.includes('버렸습니다')) return 'danger';
   return text.startsWith('  ') ? 'resource' : 'event';
 }
@@ -705,10 +807,12 @@ function renderSide() {
         pl.isAI ? h('span', { class: 'lv' }, LEVEL_KO[pl.level] || '') : null,
         g.longestHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
         g.armyHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': ARMY_TIP }, '⚔️ 최대기사단 +2') : null,
+        ...(g.variant === 'ck' ? ckBadges(i) : []),
         h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `${vp}점`),
         h('div', { class: 'vpbar' }, h('i', { style: `width:${Math.min(100, (vp / g.targetVP) * 100)}%;background:${color}` })),
-        h('span', { class: 'sub' }, g.cards(i) > 7 ? h('b', { class: 'warn', title: '7이 나오면 절반을 버립니다' }, `⚠ 손패 ${g.cards(i)}`) : `손패 ${g.cards(i)}`, ` · 발전카드 ${pl.dev.length} · `,
-          h('span', { class: 'tip', tabindex: 0, 'data-tip': ARMY_TIP }, `기사 ${pl.knights}`), ' · ',
+        h('span', { class: 'sub' }, g.cards(i) > (g.handLimit ? g.handLimit(i) : 7) ? h('b', { class: 'warn', title: '7이 나오면 절반을 버립니다' }, `⚠ 손패 ${g.cards(i)}`) : `손패 ${g.cards(i)}`, ...(g.variant === 'ck'
+            ? [` · 진보 ${pl.progress.length} · `, h('span', { class: 'tip', tabindex: 0, 'data-tip': CK_KNIGHT_TIP }, `기사력 ${g.activeStrength(i)}`), ' · ']
+            : [` · 발전카드 ${pl.dev.length} · `, h('span', { class: 'tip', tabindex: 0, 'data-tip': ARMY_TIP }, `기사 ${pl.knights}`), ' · ']),
           h('span', { class: 'tip', tabindex: 0, 'data-tip': roadTip }, `${g.variant === 'seafarers' ? '교역로' : '도로'} ${pl.longestRoad}`),
           g.variant === 'seafarers' ? ` · 섬 점수 ${pl.specialVP}` : ''),
         says ? h('div', { class: 'bubble' }, says) : null,
@@ -738,16 +842,21 @@ function renderSide() {
     { class: 'card' },
     h('div', { class: 'card-title' },
       h('h4', {}, spectate ? '관전 모드' : '내 손패'),
-      h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
+      g.variant === 'ck'
+        ? h('button', { class: 'info', onclick: openCkHelp }, '규칙 설명')
+        : h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
     ),
     h('div', { class: 'hand' }, RES.map((r) =>
       h('div', { class: `rcard r-${r}` + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} · 은행 ${g.tradeRatio(ME, r)}:1` },
         h('b', {}, me.res[r]), h('span', { class: 'ico' }, RES_ICON[r]), h('small', {}, RES_KO[r]),
         h('em', { class: g.tradeRatio(ME, r) < 4 ? 'good' : '' }, `${g.tradeRatio(ME, r)}:1`)),
     )),
+    g.variant === 'ck' ? h('div', { class: 'coms' }, COM.map((c) =>
+      h('span', { class: 'com' + (me.res[c] ? '' : ' zero'), title: `${COM_KO[c]} · 은행 ${g.tradeRatio(ME, c)}:1` }, `${COM_ICON[c]} ${COM_KO[c]}`, h('b', {}, me.res[c]),
+        h('em', { class: g.tradeRatio(ME, c) < 4 ? 'good' : '' }, `${g.tradeRatio(ME, c)}:1`)))) : null,
     myNumbers(),
-    h('div', { class: 'pieces' }, `남은 말 · 도로 ${me.pieces.road} · 마을 ${me.pieces.settlement} · 도시 ${me.pieces.city}${g.variant === 'seafarers' ? ` · 배 ${me.pieces.ship}` : ''}`),
-    h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
+    h('div', { class: 'pieces' }, `남은 말 · 도로 ${me.pieces.road} · 마을 ${me.pieces.settlement} · 도시 ${me.pieces.city}${g.variant === 'seafarers' ? ` · 배 ${me.pieces.ship}` : ''}${g.variant === 'ck' ? ` · 기사 ${me.pieces.k1}/${me.pieces.k2}/${me.pieces.k3} · 성벽 ${me.pieces.wall} · 손패 한도 ${g.handLimit(ME)}` : ''}`),
+    g.variant === 'ck' ? ckPanel(myTurn) : h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
 
   // 행동
@@ -755,7 +864,30 @@ function renderSide() {
   const build = (label, m, c, enabled) =>
     h('button', { class: [mode === m ? 'on' : '', enabled ? 'afford' : ''].join(' ').trim(), disabled: !enabled, onclick: toggle(m) }, h('span', {}, label), cost(c));
   const canBuyDev = inMain && g.can(ME, COSTS.dev) && g.devDeck.length > 0;
-  const actions = h(
+  const pend = g.variant === 'ck' && myTurn && g.phase === 'pending' ? g.pendingInfo() : null;
+  const ckActions = () => {
+    const mine = g.ownKnights(ME);
+    return h(
+      'div',
+      { class: 'actions ck' },
+      pend?.optional
+        ? h('button', { class: 'primary wide', onclick: () => act(() => g.resolve(ME, null)) }, '기사를 놓지 않기')
+        : h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기', h('small', { class: 'key' }, '스페이스')),
+      build('🛣 도로', 'road', COSTS.road, inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length > 0),
+      build('🏠 마을', 'settlement', COSTS.settlement, inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length > 0),
+      build('🏙 도시', 'city', COSTS.city, inMain && g.can(ME, COSTS.city) && g.legalCities(ME).length > 0),
+      build('♞ 기사 모집', 'knight', CK_COSTS.knight, inMain && g.can(ME, CK_COSTS.knight) && me.pieces.k1 > 0 && g.knightSpots(ME).length > 0),
+      build('🔔 깨우기', 'activate', CK_COSTS.activate, inMain && g.can(ME, CK_COSTS.activate) && mine.some((v) => !g.knights[v].active)),
+      build('⬆ 승급', 'promote', CK_COSTS.promote, inMain && g.can(ME, CK_COSTS.promote) && mine.some((v) => g.canPromote(ME, v))),
+      build('🧱 성벽', 'wall', CK_COSTS.wall, inMain && g.can(ME, CK_COSTS.wall) && g.wallSpots(ME).length > 0),
+      h('button', { class: mode === 'knightFrom' || mode === 'knightTo' ? 'on' : '', disabled: !(inMain && mine.some((v) => g.knightMoves(ME, v).length)), onclick: toggle('knightFrom') }, h('span', {}, '♞ 기사 이동'), h('small', { class: 'cost' }, '깨어 있는 기사')),
+      h('button', { class: mode === 'chase' ? 'on' : '', disabled: !(inMain && g.chaseSpots(ME).length), onclick: toggle('chase') }, h('span', {}, '🥷 도둑 쫓기'), h('small', { class: 'cost' }, '도둑 옆 기사')),
+      h('button', { disabled: !inMain, onclick: openBankTrade }, '🏦 은행/항구'),
+      h('button', { disabled: !inMain, onclick: openPlayerTrade }, '🤝 거래'),
+      h('button', { class: 'end', disabled: !inMain, onclick: () => act(() => g.endTurn(ME)) }, '⏭ 턴 종료'),
+    );
+  };
+  const actions = g.variant === 'ck' ? h('div', { class: 'card' }, ckActions()) : h(
     'div',
     { class: 'card' },
     h(
@@ -802,9 +934,243 @@ function myNumbers() {
   );
 }
 
+// ------------------------------------------------------------ 도시와 기사
+
+const CK_KNIGHT_TIP = '기사력\n깨어 있는 내 기사 단계의 합입니다.\n야만인이 오면 모든 사람의 기사력 합과 판 위 도시 수를 견줍니다.\n지면 기사력이 가장 낮은 사람의 도시 1곳이 마을이 됩니다.\n막으면 기사력이 가장 높은 한 사람이 승점 1점을 받습니다.\n습격이 끝나면 모든 기사가 잠듭니다.';
+
+function ckBadges(i) {
+  const g = game;
+  const pl = g.players[i];
+  const metros = TRACKS.filter((t) => g.metro[t]?.owner === i);
+  return [
+    h('span', { class: 'imps', title: '도시 발전 단계 (교역 · 정치 · 과학)' }, TRACKS.map((t) => h('i', { style: `background:${TRACK_COLOR[t]}` }, pl.imp[t]))),
+    metros.length ? h('span', { class: 'award', title: metros.map((t) => `${TRACK_KO[t]} 대도시`).join(', ') }, `🏛 대도시 +${metros.length * 2}`) : null,
+    pl.defender ? h('span', { class: 'award', title: '카탄의 수호자' }, `🛡 수호자 +${pl.defender}`) : null,
+    g.merchant?.owner === i ? h('span', { class: 'award', title: '상인이 있는 동안 승점 1점' }, '💰 상인 +1') : null,
+    pl.vp.length ? h('span', { class: 'award', title: pl.vp.map((c) => PROGRESS[c].ko).join(', ') }, `📜 +${pl.vp.length}`) : null,
+  ];
+}
+
+// 내 도시 발전과 진보 카드
+function ckPanel(myTurn) {
+  const g = game;
+  const me = g.players[ME];
+  const inMain = myTurn && g.phase === 'main';
+  const tracks = TRACKS.map((t) => {
+    const level = me.imp[t];
+    const com = TRACK_COM[t];
+    const error = spectate ? '관전 중' : g.improveError(ME, t);
+    const tip = `${TRACK_KO[t]} 발전 (${COM_KO[com]}으로 올립니다)\n${TRACK_LEVELS[t].map((name, i) => `${i + 1} ${name}`).join(' → ')}\n${TRACK_BONUS[t]}\n4단계에 처음 오르면 대도시(승점 +2). 5단계에 먼저 오르면 빼앗습니다.\n${TRACK_KO[t]} 성문이 나오고 빨간 주사위가 (단계+1) 이하면 진보 카드를 뽑습니다.`;
+    return h('div', { class: 'ck-imp' },
+      h('span', { class: 'tip name', tabindex: 0, 'data-tip': tip, style: `border-color:${TRACK_COLOR[t]}` }, `${COM_ICON[com]} ${TRACK_KO[t]}`),
+      h('span', { class: 'lv5' }, [1, 2, 3, 4, 5].map((i) => h('i', { style: i <= level ? `background:${TRACK_COLOR[t]}` : '' }))),
+      h('span', { class: 'sub lvname' }, level ? TRACK_LEVELS[t][level - 1] : '-'),
+      level >= 5
+        ? h('span', { class: 'sub' }, '완성')
+        : h('button', { class: error ? '' : 'afford', disabled: !!error, title: error || '', onclick: () => act(() => g.improve(ME, t)) }, `발전 ${COM_ICON[com]}×${g.improveCost(ME, t)}`),
+    );
+  });
+  const over = me.progress.length > 4;
+  const cards = me.progress.map((card, i) => {
+    const usable = myTurn && (card === 'alchemist' ? g.phase === 'roll' : g.phase === 'main');
+    return h('div', { class: 'dev', style: `border-left-color:${TRACK_COLOR[PROGRESS[card].track]}` },
+      h('span', {}, `📜 ${PROGRESS[card].ko}`),
+      h('button', { class: 'info', onclick: () => openCardHelp(card), title: '설명' }, '?'),
+      over && inMain ? h('button', { onclick: () => act(() => g.discardProgress(ME, i)) }, '버리기') : null,
+      h('button', { disabled: !usable, onclick: () => playCard(card) }, '사용'),
+    );
+  });
+  return h('div', { class: 'devs' },
+    h('div', { class: 'ck-imps' }, tracks),
+    over ? h('span', { class: 'warn' }, '진보 카드는 4장까지입니다. 1장을 쓰거나 버리세요.') : null,
+    cards.length ? cards : h('span', { class: 'sub' }, '진보 카드 없음'),
+    g.crane ? h('span', { class: 'sub' }, '🏗 기중기: 다음 발전이 상품 1장 쌉니다.') : null,
+    g.fleet.length ? h('span', { class: 'sub' }, `⛵ 상선단: ${g.fleet.map((r) => CARD_KO[r]).join(', ')} 2:1`) : null,
+  );
+}
+
+function renderCkHud() {
+  const hud = $('#ck-hud');
+  const g = game;
+  if (g.variant !== 'ck') {
+    hud.hidden = true;
+    return;
+  }
+  hud.hidden = false;
+  const enemy = g.barbarianStrength();
+  const defense = g.defenseStrength();
+  const safe = defense >= enemy;
+  hud.replaceChildren(...[
+    h('div', { class: 'hud-row' },
+      h('b', {}, '⛵ 야만인'),
+      h('span', { class: 'steps' }, Array.from({ length: BARBARIAN_STEPS }, (_, i) => h('i', { class: i < g.barbarian ? 'on' : '' }))),
+      h('span', {}, `${g.barbarian}/${BARBARIAN_STEPS}`)),
+    h('div', { class: 'hud-row ' + (safe ? 'safe' : 'risk') }, `도시 ${enemy} · 기사력 ${defense}`, h('b', {}, safe ? '막을 수 있음' : '위험')),
+    g.attacks === 0 ? h('div', { class: 'hud-row quiet' }, '첫 습격 전에는 도둑이 멈춰 있습니다') : null,
+  ].filter(Boolean));
+  hud.title = '야만인 배가 7칸 오면 습격합니다. 판 위 도시 수와 깨어 있는 기사력 합을 견줍니다.';
+}
+
+function openCardHelp(card) {
+  const c = PROGRESS[card];
+  openModal('ck-help', `📜 ${c.ko}`, (close) => h('div', {},
+    h('p', { class: 'sub' }, `${TRACK_KO[c.track]} 진보 카드`),
+    h('p', {}, c.help),
+    h('button', { onclick: close }, '닫기')));
+}
+
+function openCkHelp() {
+  const rules = [
+    ['목표', '먼저 승점 13점을 모으면 이깁니다. 시작할 때 마을 1개와 도시 1개를 놓습니다.'],
+    ['도시와 상품', '도시는 숲·목장·산에서 자원 1장과 상품 1장을 받습니다. 숲은 종이, 목장은 옷감, 산은 주화입니다. 밭과 언덕에서는 자원 2장을 받습니다.'],
+    ['도시 발전', '상품으로 교역(옷감)·정치(주화)·과학(종이)을 올립니다. 값은 올라갈 단계 수만큼입니다. 4단계에 처음 오르면 대도시(승점 +2)를 세우고, 5단계에 먼저 오르면 빼앗습니다. 대도시는 야만인에게 무너지지 않습니다.'],
+    ['진보 카드', '주사위는 3개입니다. 성문(노랑·파랑·초록)이 나오고 빨간 주사위가 (그 색 발전 단계+1) 이하면 그 색 카드를 뽑습니다. 주사위를 굴린 뒤 몇 장이든 쓸 수 있고, 4장까지 가질 수 있습니다.'],
+    ['기사', '양모 1·광석 1로 모집해 내 도로가 닿은 빈 교차점에 놓습니다. 곡물 1로 깨워야 힘을 씁니다. 양모 1·광석 1로 한 단계 올립니다(3단계는 정치 3단계 필요). 깨어 있는 기사는 내 도로를 따라 이동하고, 약한 상대 기사를 밀어내고, 옆에 있는 도둑을 쫓습니다. 그러면 잠듭니다. 이번 턴에 깨운 기사는 다음 턴부터 움직입니다. 상대 기사는 내 도로를 끊습니다.'],
+    ['야만인', '배 그림이 나오면 야만인이 한 칸 옵니다. 7칸째에 습격합니다. 판 위 도시 수가 깨어 있는 기사력 합보다 크면 집니다. 지면 기사력이 가장 낮은 사람의 도시 1곳이 마을이 됩니다. 막으면 기사력이 가장 높은 한 사람이 승점 1점을 받고, 동점이면 진보 카드를 1장씩 받습니다. 그 뒤 모든 기사가 잠듭니다.'],
+    ['도둑과 7', '첫 습격 전에는 도둑이 움직이지 않습니다. 7이 나오면 손패 한도를 넘는 사람은 절반을 버립니다. 상품도 손패로 셉니다.'],
+    ['성벽', '벽돌 2로 내 도시에 짓습니다. 하나마다 손패 한도가 2장 늘어납니다. 최대 3개입니다.'],
+    ['이 게임에서 줄인 점', '플레이어끼리 거래할 때는 자원만 주고받습니다. 상품은 은행·항구에서 바꿉니다.'],
+  ];
+  openModal('ck-help', '🏰 도시와 기사 규칙', (close) => h('div', {},
+    h('div', { class: 'help-list' },
+      rules.map(([title, text]) => h('section', { class: 'help-item' }, h('h4', {}, title), h('p', {}, text))),
+      TRACKS.map((t) => h('section', { class: 'help-item' },
+        h('h4', {}, `📜 ${TRACK_KO[t]} 진보 카드`),
+        Object.values(PROGRESS).filter((c) => c.track === t).map((c) => h('p', {}, h('b', {}, `${c.ko} ×${c.n} `), c.help)))),
+    ),
+    h('button', { onclick: close }, '닫기')));
+}
+
+// 야만인·진보 카드 때문에 내가 골라야 하는 일
+function openPending(info) {
+  const g = game;
+  const send = (close, choice) => {
+    const r = g.resolve(ME, choice);
+    if (!r.ok) return toast(r.error);
+    finish(close);
+  };
+  if (info.type === 'cards') {
+    const keys = ALL.filter((r) => g.players[ME].res[r] > 0);
+    const pick = Object.fromEntries(ALL.map((r) => [r, 0]));
+    return openModal('ck-pending', info.text, (close, redraw) => {
+      const total = ALL.reduce((a, r) => a + pick[r], 0);
+      return h('div', {},
+        keys.map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${g.players[ME].res[r]})`, pick[r], Math.min(g.players[ME].res[r], info.n - total + pick[r]), (v) => { pick[r] = v; redraw(); })),
+        h('p', {}, `선택 ${total} / ${info.n}`),
+        h('button', { class: 'primary', disabled: total !== info.n, onclick: () => send(close, pick) }, '주기'));
+    }, false);
+  }
+  const label = (o) => {
+    if (info.kind === 'pickDeck') return `📜 ${TRACK_KO[o]} (${COM_KO[TRACK_COM[o]]})`;
+    if (info.type === 'card') return `📜 ${PROGRESS[g.players[ME].progress[o]].ko}`;
+    return `${CARD_ICON[o]} ${CARD_KO[o]}`;
+  };
+  openModal('ck-pending', info.text, (close) => h('div', {},
+    h('div', { class: 'row' }, info.options.map((o) => h('button', { class: 'res-btn', onclick: () => send(close, o) }, label(o))))), false);
+}
+
+// 진보 카드 쓰기: 필요한 대상을 먼저 고르게 한다
+function playCard(card) {
+  const g = game;
+  const targets = g.cardTargets(ME, card);
+  const title = `📜 ${PROGRESS[card].ko}`;
+  const go = (args) => {
+    picker = null;
+    mode = null;
+    act(() => g.playProgress(ME, card, args));
+  };
+  const pickOn = (kind, options, text, on) => {
+    if (!options.length) return toast('지금은 고를 대상이 없습니다.');
+    picker = { [kind]: options, text, on };
+    mode = 'pick';
+    render();
+  };
+  const pickPlayer = (then) => {
+    if (!targets.length) return toast('지금은 고를 상대가 없습니다.');
+    openModal('ck-card', title, (close) => h('div', {},
+      h('p', { class: 'sub' }, PROGRESS[card].help),
+      h('div', { class: 'row' }, targets.map((q) => h('button', { class: 'res-btn', onclick: () => { close(); then(q); } }, `${g.players[q].avatar} ${g.name(q)} (${g.publicVP(q)}점)`))),
+      h('button', { onclick: close }, '취소')));
+  };
+  const pickKind = (keys) => openModal('ck-card', title, (close) => h('div', {},
+    h('p', { class: 'sub' }, PROGRESS[card].help),
+    h('div', { class: 'row' }, keys.map((r) => h('button', { class: 'res-btn', onclick: () => { close(); go({ r }); } }, `${CARD_ICON[r]} ${CARD_KO[r]}`))),
+    h('button', { onclick: close }, '취소')));
+
+  switch (card) {
+    case 'alchemist': {
+      let d1 = 3;
+      let d2 = 3;
+      const dieRow = (name, value, set) => h('div', { class: 'row' }, h('span', { class: 'label' }, name), [1, 2, 3, 4, 5, 6].map((n) => h('button', { class: 'res-btn' + (value === n ? ' sel' : ''), onclick: () => set(n) }, n)));
+      return openModal('ck-card', title, (close, redraw) => h('div', {},
+        h('p', { class: 'sub' }, PROGRESS[card].help),
+        dieRow('빨간 주사위', d1, (n) => { d1 = n; redraw(); }),
+        dieRow('노란 주사위', d2, (n) => { d2 = n; redraw(); }),
+        h('p', {}, `합계 ${d1 + d2}`),
+        h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => { close(); go({ d1, d2 }); } }, '이 눈으로 굴리기'), h('button', { onclick: close }, '취소'))));
+    }
+    case 'engineer': return pickOn('v', targets, '기술자: 성벽을 지을 내 도시를 누르세요.', (v) => go({ v }));
+    case 'medicine': return pickOn('v', targets, '의학: 도시로 올릴 내 마을을 누르세요. (광석 2, 곡물 1)', (v) => go({ v }));
+    case 'intrigue': return pickOn('v', targets, '음모: 밀어낼 상대 기사를 누르세요.', (v) => go({ v }));
+    case 'smith':
+      if (targets.length <= 2) return go({ vs: targets });
+      return pickOn('v', targets, '대장장이: 올릴 기사를 누르세요. (1/2)', (v1) =>
+        pickOn('v', targets.filter((x) => x !== v1), '대장장이: 올릴 기사를 누르세요. (2/2)', (v2) => go({ vs: [v1, v2] })));
+    case 'inventor':
+      return pickOn('hx', targets, '발명가: 바꿀 숫자 토큰의 타일을 누르세요. (1/2)', (a) =>
+        pickOn('hx', targets.filter((x) => x !== a), '발명가: 바꿀 숫자 토큰의 타일을 누르세요. (2/2)', (b) => go({ a, b })));
+    case 'diplomat': return pickOn('e', targets, '외교관: 치울 도로를 누르세요. (끝이 열린 도로)', (e) => go({ e }));
+    case 'merchant': return pickOn('hx', targets, '상인: 상인을 놓을 타일을 누르세요.', (hex) => go({ hex }));
+    case 'deserter': return pickPlayer((q) => go({ q }));
+    case 'spy':
+      return pickPlayer((q) => openModal('ck-card', `${title}: ${g.name(q)}의 진보 카드`, (close) => h('div', {},
+        h('div', { class: 'help-list' }, g.players[q].progress.map((c, i) => h('section', { class: 'help-item' },
+          h('h4', {}, `📜 ${PROGRESS[c].ko}`), h('p', {}, PROGRESS[c].help),
+          h('button', { onclick: () => { close(); go({ q, i }); } }, '가져오기')))),
+        h('button', { onclick: close }, '취소'))));
+    case 'masterMerchant':
+      return pickPlayer((q) => {
+        const hand = g.players[q].res;
+        const need = Math.min(2, g.cards(q));
+        const pick = Object.fromEntries(ALL.map((r) => [r, 0]));
+        openModal('ck-card', `${title}: ${g.name(q)}의 손패`, (close, redraw) => {
+          const total = ALL.reduce((a, r) => a + pick[r], 0);
+          return h('div', {},
+            ALL.filter((r) => hand[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${hand[r]})`, pick[r], Math.min(hand[r], need - total + pick[r]), (v) => { pick[r] = v; redraw(); })),
+            h('p', {}, `선택 ${total} / ${need}`),
+            h('div', { class: 'row' },
+              h('button', { class: 'primary', disabled: total !== need, onclick: () => { close(); go({ q, cards: ALL.flatMap((r) => Array(pick[r]).fill(r)) }); } }, '가져오기'),
+              h('button', { onclick: close }, '취소')));
+        });
+      });
+    case 'commercialHarbor': {
+      if (!targets.length) return toast('상품을 가진 상대가 없습니다.');
+      const offers = {};
+      return openModal('ck-card', title, (close, redraw) => {
+        const used = (r) => Object.values(offers).filter((x) => x === r).length;
+        return h('div', {},
+          h('p', { class: 'sub' }, PROGRESS[card].help),
+          targets.map((q) => h('div', {},
+            h('div', {}, `${g.players[q].avatar} ${g.name(q)}에게 줄 자원`),
+            h('div', { class: 'row' },
+              h('button', { class: 'res-btn' + (offers[q] ? '' : ' sel'), onclick: () => { delete offers[q]; redraw(); } }, '안 줌'),
+              RES.map((r) => h('button', { class: 'res-btn' + (offers[q] === r ? ' sel' : ''), disabled: offers[q] !== r && g.players[ME].res[r] - used(r) < 1, onclick: () => { offers[q] = r; redraw(); } }, `${RES_ICON[r]} ${RES_KO[r]}`))))),
+          h('div', { class: 'row' },
+            h('button', { class: 'primary', disabled: !Object.keys(offers).length, onclick: () => { close(); go({ offers: { ...offers } }); } }, '바꾸기'),
+            h('button', { onclick: close }, '취소')));
+      });
+    }
+    case 'merchantFleet': return pickKind(ALL);
+    case 'resourceMonopoly': return pickKind(RES);
+    case 'tradeMonopoly': return pickKind(COM);
+    default: return go({});
+  }
+}
+
 // ------------------------------------------------------------ 도둑
 
 function onRobberHex(hexId) {
+  if (game.bishop) return act(() => game.moveRobber(ME, hexId)); // 주교: 닿은 모든 상대에게서 가져온다
   const victims = game.robberVictims(ME, hexId);
   if (victims.length > 1) {
     openModal(
@@ -983,14 +1349,15 @@ function openGoldChoice() {
 
 function openDiscard() {
   const need = game.pendingDiscard[ME];
-  const pick = Object.fromEntries(RES.map((r) => [r, 0]));
+  const keys = game.handKeys();
+  const pick = Object.fromEntries(keys.map((r) => [r, 0]));
   openModal('discard', `카드 ${need}장을 버리세요`, (close, redraw) => {
-    const total = RES.reduce((a, r) => a + pick[r], 0);
+    const total = keys.reduce((a, r) => a + pick[r], 0);
     return h(
       'div',
       {},
-      RES.map((r) =>
-        stepper(`${RES_ICON[r]} ${RES_KO[r]} (${game.players[ME].res[r]})`, pick[r], Math.min(game.players[ME].res[r], need - total + pick[r]), (v) => {
+      keys.filter((r) => game.players[ME].res[r] > 0).map((r) =>
+        stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${game.players[ME].res[r]})`, pick[r], Math.min(game.players[ME].res[r], need - total + pick[r]), (v) => {
           pick[r] = v;
           redraw();
         }),
@@ -1010,17 +1377,18 @@ function openBankTrade() {
   let get = null;
   openModal('bank', '은행 / 항구 거래', (close, redraw) => {
     const hand = game.players[ME].res;
+    const keys = game.handKeys();
     return h(
       'div',
       {},
       h('div', {}, '내가 줄 자원'),
-      h('div', { class: 'row' }, RES.map((r) => {
+      h('div', { class: 'row' }, keys.map((r) => {
         const ratio = game.tradeRatio(ME, r);
-        return h('button', { class: 'res-btn' + (give === r ? ' sel' : ''), disabled: hand[r] < ratio, onclick: () => { give = r; if (get === r) get = null; redraw(); } }, `${RES_ICON[r]} ${RES_KO[r]} ${ratio}:1`);
+        return h('button', { class: 'res-btn' + (give === r ? ' sel' : ''), disabled: hand[r] < ratio, onclick: () => { give = r; if (get === r) get = null; redraw(); } }, `${CARD_ICON[r]} ${CARD_KO[r]} ${ratio}:1`);
       })),
       h('div', {}, '받을 자원'),
-      h('div', { class: 'row' }, RES.filter((r) => r !== give).map((r) =>
-        h('button', { class: 'res-btn' + (get === r ? ' sel' : ''), disabled: !give || game.bank[r] < 1, onclick: () => { get = r; redraw(); } }, `${RES_ICON[r]} ${RES_KO[r]}`),
+      h('div', { class: 'row' }, keys.filter((r) => r !== give).map((r) =>
+        h('button', { class: 'res-btn' + (get === r ? ' sel' : ''), disabled: !give || game.bank[r] < 1, onclick: () => { get = r; redraw(); } }, `${CARD_ICON[r]} ${CARD_KO[r]}`),
       )),
       h('div', { class: 'row' },
         h('button', { class: 'primary', disabled: !(give && get), onclick: () => {
@@ -1168,6 +1536,12 @@ function showDice(animate) {
   setDie($('#die1'), game.dice[0]);
   setDie($('#die2'), game.dice[1]);
   $('#dice-sum').textContent = String(total);
+  const ck = game.variant === 'ck';
+  const ev = $('#event-die');
+  ev.hidden = !ck || !game.eventDie;
+  ev.textContent = { ship: '⛵', trade: '🟡', politics: '🔵', science: '🟢' }[game.eventDie] || '';
+  ev.title = ck && game.eventDie ? (game.eventDie === 'ship' ? '야만인 배가 한 칸 다가옵니다' : `${TRACK_KO[game.eventDie]} 성문: 빨간 주사위가 (발전 단계+1) 이하면 진보 카드`) : '';
+  $('#die1').classList.toggle('red', ck);
   tray.hidden = false;
   tray.classList.remove('stale');
   tray.classList.toggle('seven', total === 7);
@@ -1209,6 +1583,7 @@ document.addEventListener('keydown', (ev) => {
     act(() => game.roll(ME));
   } else if (ev.key === 'Escape' && mode) {
     mode = null;
+    picker = null;
     selectedShip = null;
     render();
   }
@@ -1293,7 +1668,7 @@ function flyGains() {
     const ty = box.top + box.height / 2;
     const color = PLAYER_PALETTES[gain.player].fill;
     for (let k = 0; k < gain.n; k++) {
-      const chip = h('div', { class: `fly-chip r-${gain.res}`, style: `border-color:${color}` }, RES_ICON[gain.res]);
+      const chip = h('div', { class: `fly-chip r-${gain.res}`, style: `border-color:${color}` }, CARD_ICON[gain.res]);
       layer.append(chip);
       const dx = tx - pt.x;
       const dy = ty - pt.y;
@@ -1355,7 +1730,7 @@ function effects() {
     fresh.forEach(chatFor);
   }
   if (!spectate) {
-    const gains = RES.filter((r) => now.res[r] > seen.res[r]).map((r) => `${RES_ICON[r]} +${now.res[r] - seen.res[r]}`);
+    const gains = g.handKeys().filter((r) => now.res[r] > (seen.res[r] || 0)).map((r) => `${CARD_ICON[r]} +${now.res[r] - (seen.res[r] || 0)}`);
     if (gains.length) popGain(gains.join('   '));
   }
   seen = now;

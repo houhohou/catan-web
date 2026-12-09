@@ -246,6 +246,13 @@ export class Game {
   // ----- 기본 도우미
   say(t) { this.log.push(t); }
   name(p) { return this.players[p].name; }
+  // 확장판이 손패 종류(상품 등)와 길 막는 말(기사 등)을 바꿀 수 있게 둔 갈고리
+  handKeys() { return RES; }
+  fmt(h) { return fmtHand(h); }
+  blocksRoad(v, p) {
+    const b = this.buildings[v];
+    return !!b && b.owner !== p;
+  }
   cards(p) { return sumHand(this.players[p].res); }
   can(p, cost) {
     const h = this.players[p].res;
@@ -485,7 +492,7 @@ export class Game {
     this.say(`${this.name(p)}: 도둑을 옮겼습니다.`);
     if (victims.length) {
       const pool = [];
-      for (const r of RES) for (let i = 0; i < this.players[victim].res[r]; i++) pool.push(r);
+      for (const r of this.handKeys()) for (let i = 0; i < this.players[victim].res[r]; i++) pool.push(r);
       const r = pool[Math.floor(this.rng() * pool.length)];
       this.players[victim].res[r]--;
       this.players[p].res[r]++;
@@ -556,8 +563,7 @@ export class Game {
     const used = new Set();
     const dfs = (v, len) => {
       if (len > best) best = len;
-      const b = this.buildings[v];
-      if (b && b.owner !== p && len > 0) return; // 상대 건물에서 끊김
+      if (len > 0 && this.blocksRoad(v, p)) return; // 상대 건물에서 끊김
       for (const e of adj[v] || []) {
         if (used.has(e)) continue;
         used.add(e);
@@ -702,8 +708,8 @@ export class Game {
     this.pendingTrade = {
       from: p,
       to: q,
-      give: Object.fromEntries(RES.map((r) => [r, give[r] || 0])),
-      get: Object.fromEntries(RES.map((r) => [r, get[r] || 0])),
+      give: Object.fromEntries(this.handKeys().map((r) => [r, give[r] || 0])),
+      get: Object.fromEntries(this.handKeys().map((r) => [r, get[r] || 0])),
     };
     this.phase = 'tradeResponse';
     this.say(`🤝 ${iga(this.name(p))} ${this.name(q)}에게 거래를 제안했습니다.`);
@@ -743,7 +749,7 @@ export class Game {
   validateTrade(p, q, give, get) {
     let g = 0;
     let t = 0;
-    for (const r of RES) {
+    for (const r of this.handKeys()) {
       const a = give[r] || 0;
       const b = get[r] || 0;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return fail('수량이 올바르지 않습니다.');
@@ -756,13 +762,13 @@ export class Game {
     return ok();
   }
   exchangeTrade(p, q, give, get) {
-    for (const r of RES) {
+    for (const r of this.handKeys()) {
       const a = give[r] || 0;
       const b = get[r] || 0;
       this.players[p].res[r] += b - a;
       this.players[q].res[r] += a - b;
     }
-    this.say(`🤝 ${this.name(p)} ↔ ${this.name(q)}: ${fmtHand(give)} ⇄ ${fmtHand(get)}`);
+    this.say(`🤝 ${this.name(p)} ↔ ${this.name(q)}: ${this.fmt(give)} ⇄ ${this.fmt(get)}`);
     return ok();
   }
   playerTrade(p, q, give, get) {

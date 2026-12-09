@@ -1,5 +1,6 @@
 // 카탄 AI. aiStep(game)을 부를 때마다 행동 하나를 실행한다.
 import { RES, COSTS, PIPS } from './game.js';
+import { COM, ALL, TRACKS, TRACK_COM, CK_COSTS, PROGRESS } from './cities-knights.js';
 
 const RES_W = { brick: 1, lumber: 1, wool: 0.85, grain: 1.1, ore: 1.1 };
 
@@ -289,7 +290,7 @@ function aiDiscard(game, p) {
   const hand = { ...game.players[p].res };
   const out = {};
   for (let i = 0; i < need; i++) {
-    const r = argmax(RES, (x) => hand[x]);
+    const r = argmax(game.handKeys(), (x) => hand[x]);
     hand[r]--;
     out[r] = (out[r] || 0) + 1;
   }
@@ -336,6 +337,11 @@ export function aiEvaluateTrade(game, q, from, give, get) {
 export function aiStep(game) {
   const p = game.waitingFor();
   if (p < 0 || !game.players[p].isAI) return false;
+  if (game.variant === 'ck') {
+    if (game.phase === 'pending') return ckPending(game, p);
+    if (game.phase === 'main') return ckMain(game, p);
+    if (game.phase === 'roll') return ckRoll(game, p);
+  }
   switch (game.phase) {
     case 'setupSettlement': {
       const spots = game.legalSetupVertices();
@@ -386,4 +392,243 @@ export function aiStep(game) {
     default:
       return false;
   }
+}
+
+// ------------------------------------------------------------ 도시와 기사 AI
+
+const pipsAt = (game, v) => game.board.vertices[v].hexes.reduce((s, h) => s + (game.board.hexes[h].num ? PIPS[game.board.hexes[h].num] : 0), 0);
+const most = (keys, hand) => argmax(keys, (r) => hand[r]);
+
+function ckFinish(game, p) {
+  while (game.players[p].progress.length > 4) game.discardProgress(p, 0);
+  return game.endTurn(p).ok;
+}
+
+// 누군가 골라야 하는 일을 대신 고른다
+function ckPending(game, p) {
+  const info = game.pendingInfo();
+  if (!info) return false;
+  const me = game.players[p];
+  let choice = info.options[0];
+  switch (info.kind) {
+    case 'loseCity': choice = argmax(info.options, (v) => -pipsAt(game, v) - (game.walls[v] ? 3 : 0)); break;
+    case 'metro': choice = argmax(info.options, (v) => pipsAt(game, v)); break;
+    case 'desert': choice = argmax(info.options, (v) => -game.knights[v].level - (game.knights[v].active ? 0.5 : 0)); break;
+    case 'pickDeck': choice = argmax(info.options, (t) => me.imp[t] + game.rng()); break;
+    case 'aqueduct': choice = argmax(info.options, (r) => -me.res[r] + game.rng() * 0.5); break;
+    case 'harbor': choice = most(info.options, me.res); break;
+    case 'give': {
+      const hand = { ...me.res };
+      choice = {};
+      for (let i = 0; i < info.n; i++) {
+        const r = most(ALL, hand);
+        hand[r]--;
+        choice[r] = (choice[r] || 0) + 1;
+      }
+      break;
+    }
+    default: break;
+  }
+  return game.resolve(p, choice).ok;
+}
+
+function ckRoll(game, p) {
+  if (game.players[p].progress.includes('alchemist')) {
+    // 내가 가장 많이 받는 숫자를 고른다
+    const gain = (t) => game.board.hexes.reduce((s, h) => {
+      if (h.num !== t || h.id === game.robber) return s;
+      return s + h.vertices.reduce((n, v) => n + (game.buildings[v]?.owner === p ? (game.buildings[v].type === 'city' ? 2 : 1) : 0), 0);
+    }, 0);
+    const t = argmax([2, 3, 4, 5, 6, 8, 9, 10, 11, 12], gain);
+    const d1 = Math.max(1, t - 6);
+    if (game.playProgress(p, 'alchemist', { d1, d2: t - d1 }).ok) return true;
+  }
+  return game.roll(p).ok;
+}
+
+// 진보 카드마다 쓸 대상을 고른다. 쓸 만하지 않으면 null.
+function ckCardArgs(game, p, card) {
+  const me = game.players[p];
+  const targets = game.cardTargets(p, card);
+  const vp = (q) => game.publicVP(q);
+  switch (card) {
+    case 'crane': {
+      const fit = TRACKS.some((t) => me.imp[t] < 5 && me.imp[t] >= 1 && me.res[TRACK_COM[t]] === me.imp[t]);
+      return fit && !game.crane ? {} : null;
+    }
+    case 'engineer': return targets.length ? { v: targets[0] } : null;
+    case 'medicine': return targets.length && game.can(p, CK_COSTS.medicine) ? { v: argmax(targets, (v) => pipsAt(game, v)) } : null;
+    case 'smith': return targets.length ? { vs: targets.slice(0, 2) } : null;
+    case 'intrigue': return targets.length ? { v: argmax(targets, (v) => game.knights[v].level) } : null;
+    case 'inventor': {
+      const mine = new Set(game.touching(p, null));
+      const pips = (id) => PIPS[game.board.hexes[id].num];
+      const low = targets.filter((id) => mine.has(id));
+      const high = targets.filter((id) => !mine.has(id));
+      if (!low.length || !high.length) return null;
+      const a = argmax(low, (id) => -pips(id));
+      const b = argmax(high, pips);
+      return pips(b) > pips(a) ? { a, b } : null;
+    }
+    case 'diplomat': {
+      const theirs = targets.filter((e) => game.roads[e] !== p);
+      return theirs.length ? { e: argmax(theirs, (e) => vp(game.roads[e])) } : null;
+    }
+    case 'merchant': {
+      if (!targets.length) return null;
+      const hex = argmax(targets, (id) => me.res[game.board.hexes[id].res]);
+      return game.merchant?.owner === p && game.merchant.hex === hex ? null : { hex };
+    }
+    case 'deserter': return targets.length ? { q: argmax(targets, vp) } : null;
+    case 'spy': return targets.length ? { q: argmax(targets, vp), i: 0 } : null;
+    case 'masterMerchant': {
+      if (!targets.length) return null;
+      const q = argmax(targets, (x) => game.cards(x));
+      const hand = { ...game.players[q].res };
+      const cards = [];
+      for (let i = 0; i < Math.min(2, game.cards(q)); i++) {
+        const r = most(ALL, hand);
+        hand[r]--;
+        cards.push(r);
+      }
+      return { q, cards };
+    }
+    case 'commercialHarbor': {
+      const hand = { ...me.res };
+      const offers = {};
+      for (const q of targets) {
+        const r = most(RES, hand);
+        if (hand[r] < 2) break;
+        hand[r]--;
+        offers[q] = r;
+      }
+      return Object.keys(offers).length ? { offers } : null;
+    }
+    case 'saboteur':
+    case 'wedding':
+      return targets.length ? {} : null;
+    case 'bishop': return game.attacks > 0 ? {} : null;
+    case 'warlord': return game.ownKnights(p).some((v) => !game.knights[v].active) && game.barbarian >= 3 ? {} : null;
+    case 'irrigation': return game.touching(p, 'grain').length ? {} : null;
+    case 'mining': return game.touching(p, 'ore').length ? {} : null;
+    case 'roadBuilding': return game.legalRoads(p).length ? {} : null;
+    case 'merchantFleet': {
+      const r = most(ALL, me.res);
+      return me.res[r] >= 4 ? { r } : null;
+    }
+    case 'resourceMonopoly':
+    case 'tradeMonopoly': {
+      const list = card === 'resourceMonopoly' ? RES : COM;
+      const cap = card === 'resourceMonopoly' ? 2 : 1;
+      const held = (r) => game.players.reduce((n, pl, i) => n + (i === p ? 0 : Math.min(cap, pl.res[r])), 0);
+      const r = argmax(list, held);
+      return held(r) >= 2 ? { r } : null;
+    }
+    default: return null;
+  }
+}
+
+function ckMain(game, p) {
+  const me = game.players[p];
+  game.actionCount++;
+  if (game.actionCount > 40) return ckFinish(game, p);
+  const level = levelOf(game, p);
+  if (level.sloppy && game.rng() < level.sloppy) return ckFinish(game, p);
+  const attempt = (res) => (res.ok ? true : ckFinish(game, p));
+
+  // 진보 카드
+  if (game.rng() <= level.devPlay) {
+    for (const card of [...new Set(me.progress)]) {
+      const args = ckCardArgs(game, p, card);
+      if (args && game.playProgress(p, card, args).ok) return true;
+    }
+  }
+
+  // 도둑이 내 타일에 있으면 기사로 쫓는다
+  if (robberOnMine(game, p)) {
+    const spots = game.chaseSpots(p);
+    if (spots.length) return attempt(game.chaseRobber(p, spots[0]));
+  }
+
+  // 야만인 대비: 지킬 도시가 있고 방어가 모자라면 기사를 먼저 챙긴다
+  const exposed = game.freeCities(p).length > 0;
+  const short = game.defenseStrength() < game.barbarianStrength();
+  const asleep = game.ownKnights(p).filter((v) => !game.knights[v].active);
+  const urgent = exposed && (short || game.barbarian >= 4);
+  if (urgent && asleep.length && game.can(p, CK_COSTS.activate)) {
+    return attempt(game.activateKnight(p, argmax(asleep, (v) => game.knights[v].level)));
+  }
+  const wantKnights = Math.min(level.smart ? 3 : 2, 1 + game.ownVertices(p, 'city').length);
+  if (exposed && game.ownKnights(p).length < wantKnights && me.pieces.k1 > 0 && game.can(p, CK_COSTS.knight)) {
+    const spots = game.knightSpots(p);
+    // 좋은 마을 자리는 비워 둔다
+    const free = spots.filter((v) => !game.vertexFree(v));
+    const pick = free.length ? free : spots;
+    if (pick.length) return attempt(game.buildKnight(p, pick[Math.floor(game.rng() * pick.length)]));
+  }
+
+  // 도시, 발전, 마을
+  if (game.can(p, COSTS.city)) {
+    const spots = game.legalCities(p);
+    if (spots.length) return attempt(game.buildCity(p, argmax(spots, (v) => pipsAt(game, v))));
+  }
+  const tracks = TRACKS.filter((t) => !game.improveError(p, t));
+  if (tracks.length) return attempt(game.improve(p, argmax(tracks, (t) => me.imp[t])));
+  if (game.can(p, COSTS.settlement)) {
+    const spots = game.legalSettlements(p);
+    if (spots.length) return attempt(game.buildSettlement(p, argmax(spots, (v) => vertexValue(game, v, p))));
+  }
+
+  // 여유가 있으면 기사 승급, 성벽
+  if (level.smart || game.cards(p) > 6) {
+    const up = game.ownKnights(p).filter((v) => game.canPromote(p, v));
+    if (up.length && game.can(p, CK_COSTS.promote) && game.ownKnights(p).length >= wantKnights) return attempt(game.promoteKnight(p, up[0]));
+  }
+  if (game.cards(p) > game.handLimit(p) - 1 && game.can(p, CK_COSTS.wall)) {
+    const spots = game.wallSpots(p);
+    if (spots.length) return attempt(game.buildWall(p, spots[0]));
+  }
+  if (asleep.length && game.can(p, CK_COSTS.activate) && me.res.grain >= 3) return attempt(game.activateKnight(p, asleep[0]));
+
+  // 거래: 가장 가까운 목표에 맞춘다
+  const goals = [];
+  if (game.legalCities(p).length) goals.push(COSTS.city);
+  if (game.legalSettlements(p).length) goals.push(COSTS.settlement);
+  if (exposed && me.pieces.k1 > 0 && game.ownKnights(p).length < wantKnights) goals.push(CK_COSTS.knight);
+  if (urgent && asleep.length) goals.push(CK_COSTS.activate);
+  const missing = (cost) => RES.reduce((n, r) => n + Math.max(0, (cost[r] || 0) - me.res[r]), 0);
+  goals.sort((a, b) => missing(a) - missing(b));
+  if (goals.length && tryHumanTrade(game, p, goals[0])) return true;
+  let plan = null;
+  for (const cost of goals) {
+    plan = planTrade(game, p, cost);
+    if (plan) break;
+  }
+  if (!plan) {
+    // 남는 상품은 모자란 자원으로 바꾼다 (발전에 쓸 만큼은 남긴다)
+    for (const c of COM) {
+      const track = TRACKS.find((t) => TRACK_COM[t] === c);
+      const keep = me.imp[track] >= 5 ? 0 : me.imp[track] + 1;
+      const ratio = game.tradeRatio(p, c);
+      if (me.res[c] - keep >= ratio && goals.length) {
+        const need = RES.find((r) => me.res[r] < (goals[0][r] || 0) && game.bank[r] > 0);
+        if (need) {
+          plan = [c, need];
+          break;
+        }
+      }
+    }
+  }
+  plan = plan || unloadTrade(game, p);
+  if (plan) return attempt(game.bankTrade(p, plan[0], plan[1]));
+
+  // 도로
+  if (game.can(p, COSTS.road) && me.pieces.road > 0 && !game.legalSettlements(p).length) {
+    const roads = game.legalRoads(p).map((e) => ({ e, score: roadScore(game, p, e) }));
+    if (roads.length) {
+      const best = roads.reduce((a, b) => (b.score > a.score ? b : a));
+      if (best.score >= 1.4 || game.cards(p) > game.handLimit(p)) return attempt(game.buildRoad(p, best.e));
+    }
+  }
+  return ckFinish(game, p);
 }
