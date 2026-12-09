@@ -1,5 +1,8 @@
-// 바다 확장: 공식 첫 시나리오 "새로운 해안을 향하여"를 바탕으로 한 변형이다.
+// 바다 확장: 공식 첫 시나리오 "새로운 해안을 향하여" 규칙 엔진.
 import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, shuffle, fmtHand } from './game.js';
+import { buildOfficialSeaBoard } from './official-seafarers-board.js';
+
+export { buildOfficialSeaBoard as buildSeaBoard };
 
 const SQ3 = Math.sqrt(3);
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -26,7 +29,7 @@ function noAdjacentRed(specs) {
   });
 }
 
-export function buildSeaBoard(rng) {
+function buildLegacySeaBoard(rng) {
   const center = { q: -1, r: 0 };
   const coords = [];
   for (let r = -4; r <= 4; r++) {
@@ -148,8 +151,8 @@ export class SeafarersGame extends Game {
     super(options);
     this.variant = 'seafarers';
     this.targetVP = 14;
-    this.board = buildSeaBoard(this.rng);
-    this.robber = this.board.desertId;
+    this.board = buildOfficialSeaBoard(this.rng, this.n);
+    this.robber = this.board.robberStartId;
     this.pirate = this.board.pirateStartId;
     this.ships = {};
     this.shipBuiltOn = {};

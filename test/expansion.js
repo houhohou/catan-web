@@ -43,13 +43,21 @@ t('AI 거래는 사람의 응답 전까지 자원을 바꾸지 않는다', () =>
   assert.deepEqual(g.invariants(), []);
 });
 
-t('바다 보드는 바다, 금광, 큰 섬, 작은 섬을 포함한다', () => {
-  const b = buildSeaBoard(mulberry32(4));
-  assert.equal(b.hexes.length, 61);
-  assert.equal(b.hexes.filter((h) => h.terrain === 'gold').length, 2);
-  assert.ok(b.hexes.filter((h) => h.terrain === 'sea').length > 20);
-  assert.deepEqual([...new Set(b.hexes.map((h) => h.island).filter((x) => x !== null))].sort(), [0, 1, 2, 3]);
-  assert.equal(b.ports.length, 9);
+t('공식 바다 보드는 인원별 타일 수와 구성을 지킨다', () => {
+  const b3 = buildSeaBoard(mulberry32(4), 3);
+  assert.equal(b3.hexes.length, 35);
+  assert.equal(b3.hexes.filter((h) => h.terrain === 'sea').length, 13);
+  assert.equal(b3.hexes.filter((h) => h.terrain === 'gold').length, 2);
+  assert.equal(b3.hexes.filter((h) => h.island === 0).length, 14);
+  assert.equal(b3.ports.length, 8);
+
+  const b4 = buildSeaBoard(mulberry32(5), 4);
+  assert.equal(b4.hexes.length, 42);
+  assert.equal(b4.hexes.filter((h) => h.terrain === 'sea').length, 14);
+  assert.equal(b4.hexes.filter((h) => h.terrain === 'gold').length, 2);
+  assert.equal(b4.hexes.filter((h) => h.island === 0).length, 19);
+  assert.equal(b4.ports.length, 9);
+  assert.deepEqual([...new Set(b4.hexes.map((h) => h.island).filter((x) => x !== null))].sort(), [0, 1, 2, 3]);
 });
 
 t('바다 시작 단계에서 도로 또는 배를 놓는다', () => {
@@ -77,7 +85,11 @@ t('작은 섬 첫 마을은 특별 승점 2점을 준다', () => {
   const p = g.current;
   g.roll(p, [2, 3]);
   give(g, p, { brick: 1, lumber: 1, wool: 1, grain: 1 });
-  const v = Object.keys(g.board.vertices).find((x) => g.vertexIslands(x).some((i) => i > 0) && g.vertexFree(x));
+  const v = Object.keys(g.board.vertices).find((x) =>
+    g.vertexIslands(x).some((i) => i > 0) &&
+    g.vertexFree(x) &&
+    g.board.vertices[x].edges.some((e) => g.edgeHasSea(e)),
+  );
   const edge = g.board.vertices[v].edges.find((e) => g.edgeHasSea(e));
   g.ships[edge] = p;
   g.shipBuiltOn[edge] = 0;

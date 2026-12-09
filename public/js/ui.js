@@ -156,7 +156,16 @@ function renderBoard() {
   svg.replaceChildren();
   const B = game.board;
   const hot = hotspots();
-  svg.setAttribute('viewBox', game.variant === 'seafarers' ? '-520 -430 1040 860' : '-335 -300 670 600');
+  if (game.variant === 'seafarers') {
+    const xs = B.hexes.map((hex) => hex.x * S);
+    const ys = B.hexes.map((hex) => hex.y * S);
+    const pad = S * 1.7;
+    const minX = Math.min(...xs) - pad;
+    const minY = Math.min(...ys) - pad;
+    svg.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) - Math.min(...xs) + pad * 2} ${Math.max(...ys) - Math.min(...ys) + pad * 2}`);
+  } else {
+    svg.setAttribute('viewBox', '-335 -300 670 600');
+  }
   const P = (v) => [v.x * S, v.y * S];
 
   // 항구
