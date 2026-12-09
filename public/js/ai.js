@@ -166,7 +166,7 @@ function tryHumanTrade(game, p, cost) {
   me.offerTurn = game.turnNo;
   if (game.publicVP(0) >= 9 || game.rng() > 0.55) return false;
 
-  const wanted = RES.filter((r) => me.res[r] < (cost[r] || 0) && human.res[r] > 0);
+  const wanted = game.handKeys().filter((r) => me.res[r] < (cost[r] || 0) && human.res[r] > 0);
   const spare = RES.filter((r) => r !== wanted[0] && me.res[r] > (cost[r] || 0));
   if (!wanted.length || !spare.length) return false;
   spare.sort((a, b) => (me.res[b] - (cost[b] || 0)) - (me.res[a] - (cost[a] || 0)));
@@ -320,14 +320,17 @@ function aiRobber(game, p) {
 // 사람이 제안한 거래를 AI가 받을지 판단한다. give: 제안자가 줄 것, get: 제안자가 받을 것.
 export function aiEvaluateTrade(game, q, from, give, get) {
   const me = game.players[q];
-  const n = (o) => RES.reduce((s, r) => s + (o[r] || 0), 0);
-  for (const r of RES) if (me.res[r] < (get[r] || 0)) return false;
+  const keys = game.handKeys();
+  const n = (o) => keys.reduce((s, r) => s + (o[r] || 0), 0);
+  for (const r of keys) if (me.res[r] < (get[r] || 0)) return false;
   if (n(give) < n(get)) return false;
-  if (game.publicVP(from) >= 8) return false;
+  if (game.publicVP(from) >= (game.variant === 'ck' ? 11 : 8)) return false;
   const cost = chooseGoal(game, q).cost;
   const after = { ...me.res };
-  for (const r of RES) after[r] += (give[r] || 0) - (get[r] || 0);
-  const miss = (h) => RES.reduce((s, r) => s + Math.max(0, (cost[r] || 0) - h[r]), 0);
+  for (const r of keys) after[r] += (give[r] || 0) - (get[r] || 0);
+  // 도시와 기사: 가장 가까운 도시 발전까지 모자란 상품 수도 함께 본다
+  const gap = (h) => (game.variant === 'ck' ? ckImproveGap(game, q, h) : 0);
+  const miss = (h) => RES.reduce((s, r) => s + Math.max(0, (cost[r] || 0) - h[r]), 0) + gap(h);
   const before = miss(me.res);
   const next = miss(after);
   return next < before || (next === before && n(give) > n(get));
@@ -398,6 +401,26 @@ export function aiStep(game) {
 
 const pipsAt = (game, v) => game.board.vertices[v].hexes.reduce((s, h) => s + (game.board.hexes[h].num ? PIPS[game.board.hexes[h].num] : 0), 0);
 const most = (keys, hand) => argmax(keys, (r) => hand[r]);
+
+// 가장 가까운 도시 발전까지 모자란 상품 수 (도시가 없거나 다 올렸으면 0)
+function ckImproveGap(game, p, hand) {
+  const me = game.players[p];
+  if (!game.ownVertices(p, 'city').length) return 0;
+  const gaps = TRACKS.filter((t) => me.imp[t] < 5).map((t) => Math.max(0, me.imp[t] + 1 - hand[TRACK_COM[t]]));
+  return gaps.length ? Math.min(...gaps) : 0;
+}
+
+// 가장 먼저 끝까지 올릴 발전 하나를 고른다: 이미 앞선 곳, 상품이 많이 나는 곳
+function ckFocus(game, p) {
+  const me = game.players[p];
+  const com = (c) => {
+    const terrain = { paper: 'lumber', cloth: 'wool', coin: 'ore' }[c];
+    return game.ownVertices(p, 'city').reduce((n, v) => n + game.board.vertices[v].hexes.filter((h) => game.board.hexes[h].terrain === terrain).length, 0);
+  };
+  const open = TRACKS.filter((t) => me.imp[t] < 5);
+  if (!open.length) return null;
+  return argmax(open, (t) => me.imp[t] * 1.2 + com(TRACK_COM[t]) * 0.8 + me.res[TRACK_COM[t]] * 0.3 + game.rng() * 0.1);
+}
 
 function ckFinish(game, p) {
   while (game.players[p].progress.length > 4) game.discardProgress(p, 0);
@@ -572,8 +595,9 @@ function ckMain(game, p) {
     const spots = game.legalCities(p);
     if (spots.length) return attempt(game.buildCity(p, argmax(spots, (v) => pipsAt(game, v))));
   }
+  const focus = game.ownVertices(p, 'city').length ? ckFocus(game, p) : null;
   const tracks = TRACKS.filter((t) => !game.improveError(p, t));
-  if (tracks.length) return attempt(game.improve(p, argmax(tracks, (t) => me.imp[t])));
+  if (tracks.length) return attempt(game.improve(p, tracks.includes(focus) ? focus : argmax(tracks, (t) => me.imp[t])));
   if (game.can(p, COSTS.settlement)) {
     const spots = game.legalSettlements(p);
     if (spots.length) return attempt(game.buildSettlement(p, argmax(spots, (v) => vertexValue(game, v, p))));
@@ -598,7 +622,13 @@ function ckMain(game, p) {
   if (urgent && asleep.length) goals.push(CK_COSTS.activate);
   const missing = (cost) => RES.reduce((n, r) => n + Math.max(0, (cost[r] || 0) - me.res[r]), 0);
   goals.sort((a, b) => missing(a) - missing(b));
-  if (goals.length && tryHumanTrade(game, p, goals[0])) return true;
+  // 발전에 상품 1장이 모자라면 그 상품도 사람에게 청한다
+  const want = { ...(goals[0] || {}) };
+  if (game.ownVertices(p, 'city').length) {
+    const near = TRACKS.find((t) => me.imp[t] < 5 && me.imp[t] + 1 - me.res[TRACK_COM[t]] === 1);
+    if (near) want[TRACK_COM[near]] = me.imp[near] + 1;
+  }
+  if (Object.keys(want).length && tryHumanTrade(game, p, want)) return true;
   let plan = null;
   for (const cost of goals) {
     plan = planTrade(game, p, cost);
@@ -608,7 +638,7 @@ function ckMain(game, p) {
     // 남는 상품은 모자란 자원으로 바꾼다 (발전에 쓸 만큼은 남긴다)
     for (const c of COM) {
       const track = TRACKS.find((t) => TRACK_COM[t] === c);
-      const keep = me.imp[track] >= 5 ? 0 : me.imp[track] + 1;
+      const keep = me.imp[track] >= 5 ? 0 : track === focus ? me.imp[track] + 2 : me.imp[track] + 1;
       const ratio = game.tradeRatio(p, c);
       if (me.res[c] - keep >= ratio && goals.length) {
         const need = RES.find((r) => me.res[r] < (goals[0][r] || 0) && game.bank[r] > 0);
@@ -618,6 +648,11 @@ function ckMain(game, p) {
         }
       }
     }
+  }
+  if (!plan && focus && me.res[TRACK_COM[focus]] < me.imp[focus] + 1 && me.res[TRACK_COM[focus]] + 2 >= me.imp[focus] + 1) {
+    const com = TRACK_COM[focus];
+    const spare = RES.filter((r) => me.res[r] - Math.max(0, ...goals.map((c) => c[r] || 0)) >= game.tradeRatio(p, r));
+    if (spare.length && game.bank[com] > 0) plan = [argmax(spare, (r) => me.res[r]), com];
   }
   plan = plan || unloadTrade(game, p);
   if (plan) return attempt(game.bankTrade(p, plan[0], plan[1]));

@@ -161,3 +161,19 @@ console.log('난이도·저장·통계 테스트 통과');
   assert.equal(g.longestHolder, 0, '끊기면 5칸인 사람에게 카드가 돌아간다');
   console.log('ok   가장 긴 도로: 이어진 길이로 세고, 6칸이 5칸을 넘으면 넘어간다');
 }
+
+// 항해사: 금광에서 받은 자원도 어느 타일에서 왔는지 남는다
+{
+  const g = new SeafarersGame({ numPlayers: 3, rng: mulberry32(4), humans: [] });
+  while (g.phase.startsWith('setup')) aiStep(g);
+  const p = g.current;
+  const gold = g.board.hexes.find((h) => h.terrain === 'gold' && h.id !== g.robber);
+  const v = gold.vertices.find((x) => !g.buildings[x]);
+  g.buildings[v] = { owner: p, type: 'city' };
+  const num = gold.num;
+  assert.ok(g.roll(p, num <= 7 ? [1, num - 1] : [6, num - 6]).ok);
+  const fromGold = g.lastProduction.gains.filter((f) => f.hex === gold.id && f.player === p);
+  assert.equal(fromGold.reduce((n, f) => n + f.n, 0), 2, '도시는 금광에서 2장을 받는다');
+  assert.ok(g.lastProduction.hexes.includes(gold.id));
+  console.log('ok   금광 기록: 금광에서 받은 자원에 타일이 남는다');
+}

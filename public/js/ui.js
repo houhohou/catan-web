@@ -3,6 +3,7 @@ import { SeafarersGame } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
 import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
 import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
+import { rich, iconAt } from './icons.js';
 
 const ME = 0;
 const S = 62; // 타일 크기(px)
@@ -19,7 +20,9 @@ function make(ns, tag, attrs, kids) {
   }
   for (const kid of kids.flat()) {
     if (kid === null || kid === undefined || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    if (kid instanceof Node) el.append(kid);
+    else if (ns) el.append(document.createTextNode(String(kid)));
+    else el.append(...rich(String(kid)));
   }
   return el;
 }
@@ -415,7 +418,7 @@ function renderBoard(litFresh = false) {
     } else {
       svg.append(
         s('text', { x: lx, y: ly - 1, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#333' }, '2:1'),
-        s('text', { x: lx, y: ly + 12, 'text-anchor': 'middle', 'font-size': 12 }, RES_ICON[port.type]),
+        iconAt(port.type, lx - 7.5, ly + 1, 15),
       );
     }
   }
@@ -728,7 +731,7 @@ function bannerText() {
 }
 function renderBanner() {
   const banner = $('#banner');
-  banner.textContent = bannerText();
+  banner.replaceChildren(...rich(bannerText()));
   banner.classList.toggle('mine', !spectate && game.phase !== 'gameOver' && game.waitingFor() === ME);
 }
 
@@ -1029,7 +1032,7 @@ function openCkHelp() {
     ['야만인', '배 그림이 나오면 야만인이 한 칸 옵니다. 7칸째에 습격합니다. 판 위 도시 수가 깨어 있는 기사력 합보다 크면 집니다. 지면 기사력이 가장 낮은 사람의 도시 1곳이 마을이 됩니다. 막으면 기사력이 가장 높은 한 사람이 승점 1점을 받고, 동점이면 진보 카드를 1장씩 받습니다. 그 뒤 모든 기사가 잠듭니다.'],
     ['도둑과 7', '첫 습격 전에는 도둑이 움직이지 않습니다. 7이 나오면 손패 한도를 넘는 사람은 절반을 버립니다. 상품도 손패로 셉니다.'],
     ['성벽', '벽돌 2로 내 도시에 짓습니다. 하나마다 손패 한도가 2장 늘어납니다. 최대 3개입니다.'],
-    ['이 게임에서 줄인 점', '플레이어끼리 거래할 때는 자원만 주고받습니다. 상품은 은행·항구에서 바꿉니다.'],
+    ['거래', '자원과 상품 모두 다른 플레이어나 은행·항구와 바꿀 수 있습니다.'],
   ];
   openModal('ck-help', '🏰 도시와 기사 규칙', (close) => h('div', {},
     h('div', { class: 'help-list' },
@@ -1253,9 +1256,9 @@ function openAITrade() {
       'div',
       {},
       h('div', { class: 'trade-offer' },
-        h('div', {}, h('b', {}, 'AI가 주는 것'), h('p', {}, fmtHand(offer.give))),
+        h('div', {}, h('b', {}, 'AI가 주는 것'), h('p', {}, game.fmt(offer.give))),
         h('div', { class: 'trade-arrow' }, '⇄'),
-        h('div', {}, h('b', {}, 'AI가 원하는 것'), h('p', {}, fmtHand(offer.get))),
+        h('div', {}, h('b', {}, 'AI가 원하는 것'), h('p', {}, game.fmt(offer.get))),
       ),
       h('p', { class: 'sub' }, '승낙하기 전에는 어떤 자원도 움직이지 않습니다.'),
       h('div', { class: 'row' },
@@ -1272,20 +1275,21 @@ function openAITrade() {
 }
 
 function openCounterTrade(offer) {
-  const give = Object.fromEntries(RES.map((r) => [r, offer.get[r] || 0]));
-  const get = Object.fromEntries(RES.map((r) => [r, offer.give[r] || 0]));
+  const keys = game.handKeys();
+  const give = Object.fromEntries(keys.map((r) => [r, offer.get[r] || 0]));
+  const get = Object.fromEntries(keys.map((r) => [r, offer.give[r] || 0]));
   openModal('counter-trade', `${game.name(offer.from)}에게 역제안`, (close, redraw) => {
     const myHand = game.players[ME].res;
     const aiHand = game.players[offer.from].res;
-    const sum = (cards) => RES.reduce((total, r) => total + cards[r], 0);
+    const sum = (cards) => keys.reduce((total, r) => total + cards[r], 0);
     return h(
       'div',
       {},
       h('p', { class: 'sub' }, '수량을 바꿔 AI에게 새 조건을 제안합니다.'),
       h('div', {}, '내가 줄 것'),
-      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]}`, give[r], myHand[r], (value) => { give[r] = value; redraw(); })),
+      keys.filter((r) => myHand[r] > 0 || give[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${myHand[r]})`, give[r], myHand[r], (value) => { give[r] = value; redraw(); })),
       h('div', { style: 'margin-top:8px' }, '내가 받을 것'),
-      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]}`, get[r], aiHand[r], (value) => { get[r] = value; redraw(); })),
+      keys.filter((r) => aiHand[r] > 0 || get[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]}`, get[r], aiHand[r], (value) => { get[r] = value; redraw(); })),
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
           const accepted = aiEvaluateTrade(game, offer.from, ME, give, get);
@@ -1339,9 +1343,12 @@ function openGoldChoice() {
       })),
       h('p', {}, `선택 ${total} / ${need}`),
       h('button', { class: 'primary', disabled: total !== need, onclick: () => {
+        const before = game.lastProduction?.gains.length || 0;
         const result = game.claimGold(ME, pick);
         if (!result.ok) return toast(result.error);
+        const fresh = (game.lastProduction?.gains || []).slice(before);
         finish(close);
+        requestAnimationFrame(() => flyGains(fresh));
       } }, '받기'),
     );
   }, false);
@@ -1403,18 +1410,19 @@ function openBankTrade() {
 }
 
 function openPlayerTrade() {
-  const give = Object.fromEntries(RES.map((r) => [r, 0]));
-  const get = Object.fromEntries(RES.map((r) => [r, 0]));
+  const keys = game.handKeys();
+  const give = Object.fromEntries(keys.map((r) => [r, 0]));
+  const get = Object.fromEntries(keys.map((r) => [r, 0]));
   openModal('trade', '플레이어 거래 제안', (close, redraw) => {
     const hand = game.players[ME].res;
-    const sum = (o) => RES.reduce((a, r) => a + o[r], 0);
+    const sum = (o) => keys.reduce((a, r) => a + o[r], 0);
     return h(
       'div',
       {},
       h('div', {}, '내가 줄 것'),
-      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]}`, give[r], hand[r], (v) => { give[r] = v; redraw(); })),
+      keys.filter((r) => hand[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${hand[r]})`, give[r], hand[r], (v) => { give[r] = v; redraw(); })),
       h('div', { style: 'margin-top:8px' }, '내가 받을 것'),
-      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]}`, get[r], 9, (v) => { get[r] = v; redraw(); })),
+      keys.map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]}`, get[r], 9, (v) => { get[r] = v; redraw(); })),
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
           const others = game.players.map((_, i) => i).filter((i) => i !== ME);
@@ -1539,7 +1547,7 @@ function showDice(animate) {
   const ck = game.variant === 'ck';
   const ev = $('#event-die');
   ev.hidden = !ck || !game.eventDie;
-  ev.textContent = { ship: '⛵', trade: '🟡', politics: '🔵', science: '🟢' }[game.eventDie] || '';
+  ev.replaceChildren(...rich({ ship: '⛵', trade: '🟡', politics: '🔵', science: '🟢' }[game.eventDie] || ''));
   ev.title = ck && game.eventDie ? (game.eventDie === 'ship' ? '야만인 배가 한 칸 다가옵니다' : `${TRACK_KO[game.eventDie]} 성문: 빨간 주사위가 (발전 단계+1) 이하면 진보 카드`) : '';
   $('#die1').classList.toggle('red', ck);
   tray.hidden = false;
@@ -1554,7 +1562,7 @@ function showDice(animate) {
 
 function popGain(text) {
   const el = $('#gain-pop');
-  el.textContent = text;
+  el.replaceChildren(...rich(text));
   el.hidden = false;
   el.classList.remove('show');
   void el.offsetWidth;
@@ -1645,8 +1653,8 @@ function chatFor(line) {
 
 // 직전 화면과 비교해 새로 일어난 일에만 효과를 낸다.
 // 주사위로 받은 자원이 타일에서 그 플레이어 칸으로 날아간다
-function flyGains() {
-  const gains = game?.lastProduction?.gains;
+function flyGains(list = null) {
+  const gains = list || game?.lastProduction?.gains;
   if (!gains || !gains.length) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const svg = $('#board');
@@ -1668,7 +1676,7 @@ function flyGains() {
     const ty = box.top + box.height / 2;
     const color = PLAYER_PALETTES[gain.player].fill;
     for (let k = 0; k < gain.n; k++) {
-      const chip = h('div', { class: `fly-chip r-${gain.res}`, style: `border-color:${color}` }, CARD_ICON[gain.res]);
+      const chip = h('div', { class: `fly-chip r-${gain.res}`, style: `border-color:${color}` }, CARD_ICON[gain.res] || RES_ICON[gain.res]);
       layer.append(chip);
       const dx = tx - pt.x;
       const dy = ty - pt.y;

@@ -4,7 +4,7 @@ import { Game, RES, RES_KO, RES_ICON, shuffle, iga } from './game.js';
 export const COM = ['paper', 'cloth', 'coin'];
 export const ALL = [...RES, ...COM];
 export const COM_KO = { paper: '종이', cloth: '옷감', coin: '주화' };
-export const COM_ICON = { paper: '📜', cloth: '🧵', coin: '🪙' };
+export const COM_ICON = { paper: '📃', cloth: '🧵', coin: '🪙' };
 export const CARD_KO = { ...RES_KO, ...COM_KO };
 export const CARD_ICON = { ...RES_ICON, ...COM_ICON };
 export const COM_OF = { lumber: 'paper', wool: 'cloth', ore: 'coin' }; // 도시가 이 지형에서 함께 받는 상품

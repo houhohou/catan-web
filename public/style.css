@@ -266,3 +266,29 @@ button .key { display: inline-block; margin-left: 8px; padding: 1px 6px; border-
 .actions.ck { grid-template-columns: 1fr 1fr 1fr; }
 .actions.ck button { font-size: 13px; padding: 6px 4px; }
 .actions.ck button.wide { padding: 9px; font-size: 15px; }
+
+/* 직접 그린 아이콘: 글자 크기를 따라간다 */
+.ic { width: 1.25em; height: 1.25em; vertical-align: -0.28em; flex: none; }
+.rcard .ico .ic { width: 30px; height: 30px; vertical-align: middle; }
+.fly-chip .ic { width: 26px; height: 26px; }
+.cost .ic { width: 15px; height: 15px; margin: 0 -1px; }
+.mynum .ic { width: 15px; height: 15px; }
+#event-die .ic { width: 26px; height: 26px; }
+.actions button > span .ic, .actions button.wide .ic { width: 1.35em; height: 1.35em; }
+/* 버튼 묶음은 늘 보이게 아래에 붙여 둔다 (위쪽 내용이 길면 그 뒤로 스크롤된다) */
+#side > .card:last-child { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -6px 10px rgba(40, 26, 12, 0.35), 0 2px 0 rgba(0, 0, 0, 0.25); }
+
+/* 버튼 안 아이콘은 글자 옆에 둔다. 값(자원 그림)은 그 아래 줄. */
+.actions button { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 5px; row-gap: 2px; }
+.actions button > span, .actions button > small { flex-basis: 100%; text-align: center; }
+/* 도시와 기사: 버튼이 많아 한 줄로 줄인다 (이름 옆에 값) */
+.actions.ck button { flex-wrap: nowrap; column-gap: 4px; padding: 7px 3px; }
+.actions.ck button > span, .actions.ck button > small { flex-basis: auto; white-space: nowrap; }
+.actions.ck button small.cost:not(:has(svg)) { display: none; }
+.actions.ck .cost .ic { width: 13px; height: 13px; }
+.actions.ck button.wide { padding: 8px; }
+.com { white-space: nowrap; gap: 4px; padding: 4px 4px; }
+.com em { display: none; }
+.com em.good { display: inline; }
+
+.actions button.wide > small.key { flex-basis: auto; }

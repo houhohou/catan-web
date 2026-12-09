@@ -303,3 +303,28 @@ t('저장했다가 불러와도 같은 게임이 끝까지 진행된다', () => 
 });
 
 console.log('도시와 기사 규칙 테스트 통과');
+
+// 상품도 플레이어끼리 주고받는다
+{
+  const { aiEvaluateTrade } = await import('../public/js/ai.js');
+  const g = ready();
+  const p = g.current;
+  const q = (p + 1) % g.n;
+  g.roll(p, [1, 2], 'trade');
+  drain(g);
+  for (const i of [p, q]) for (const r of ALL) { g.bank[r] += g.players[i].res[r]; g.players[i].res[r] = 0; }
+  give(g, p, { brick: 2 });
+  give(g, q, { paper: 1 });
+  assert.equal(g.playerTrade(p, q, { brick: 1 }, { paper: 2 }).ok, false, '없는 상품은 못 준다');
+  assert.ok(g.playerTrade(p, q, { brick: 1 }, { paper: 1 }).ok);
+  assert.equal(g.players[p].res.paper, 1);
+  assert.equal(g.players[q].res.paper, 0);
+  assert.deepEqual(g.invariants(), []);
+  // AI는 다음 발전에 꼭 필요한 상품을 같은 장수로는 내주지 않는다
+  for (const i of [p, q]) for (const r of ALL) { g.bank[r] += g.players[i].res[r]; g.players[i].res[r] = 0; }
+  g.players[q].imp = { trade: 0, politics: 0, science: 0 };
+  give(g, q, { cloth: 1 });
+  give(g, p, { brick: 1 });
+  assert.equal(aiEvaluateTrade(g, q, p, { brick: 1 }, { cloth: 1 }), false);
+  console.log('ok   거래: 상품도 플레이어끼리 주고받는다');
+}

@@ -167,13 +167,16 @@ export class SeafarersGame extends Game {
     const logBefore = this.log.length;
     super.produce(t);
     this.pendingGold = {};
+    this.goldFrom = {}; // 플레이어 -> 금광 타일 번호 목록 (카드 1장마다 하나, 화면 연출용)
     for (const hex of this.board.hexes) {
       if (hex.terrain !== 'gold' || hex.num !== t || hex.id === this.robber) continue;
       let any = false;
       for (const v of hex.vertices) {
         const b = this.buildings[v];
         if (b) {
-          this.pendingGold[b.owner] = (this.pendingGold[b.owner] || 0) + (b.type === 'city' ? 2 : 1);
+          const count = b.type === 'city' ? 2 : 1;
+          (this.goldFrom[b.owner] ||= []).push(...Array(count).fill(hex.id));
+          this.pendingGold[b.owner] = (this.pendingGold[b.owner] || 0) + count;
           any = true;
         }
       }
@@ -209,6 +212,15 @@ export class SeafarersGame extends Game {
       const c = cards[r] || 0;
       this.bank[r] -= c;
       this.players[p].res[r] += c;
+    }
+    // 고른 자원을 금광 타일에 하나씩 짝지어 연출 기록에 더한다
+    const from = this.goldFrom?.[p] || [];
+    let k = 0;
+    for (const r of RES) {
+      for (let i = 0; i < (cards[r] || 0); i++) {
+        const hex = from[Math.min(k++, from.length - 1)];
+        if (hex !== undefined && this.lastProduction) this.lastProduction.gains.push({ hex, player: p, res: r, n: 1 });
+      }
     }
     delete this.pendingGold[p];
     this.stats.gained[p] += need;
