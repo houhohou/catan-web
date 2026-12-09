@@ -1,150 +1,13 @@
 // 바다 확장: 공식 첫 시나리오 "새로운 해안을 향하여" 규칙 엔진.
-import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, shuffle, fmtHand } from './game.js';
+import { Game, RES, COSTS, fmtHand, iga } from './game.js';
 import { buildOfficialSeaBoard } from './official-seafarers-board.js';
 
 export { buildOfficialSeaBoard as buildSeaBoard };
 
-const SQ3 = Math.sqrt(3);
-const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-const vkey = (x, y) => `${Math.round(x * 100)},${Math.round(y * 100)}`;
 const emptyHand = () => Object.fromEntries(RES.map((r) => [r, 0]));
 const sumHand = (h) => RES.reduce((s, r) => s + (h[r] || 0), 0);
-const ckey = (q, r) => `${q},${r}`;
-const axialDistance = (a, b) => {
-  const dq = a.q - b.q;
-  const dr = a.r - b.r;
-  return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
-};
 const ok = () => ({ ok: true });
 const fail = (error) => ({ ok: false, error });
-
-function noAdjacentRed(specs) {
-  const at = new Map(specs.map((x) => [ckey(x.q, x.r), x]));
-  return specs.every((x) => {
-    if (x.num !== 6 && x.num !== 8) return true;
-    return DIRS.every(([dq, dr]) => {
-      const y = at.get(ckey(x.q + dq, x.r + dr));
-      return !y || (y.num !== 6 && y.num !== 8);
-    });
-  });
-}
-
-function buildLegacySeaBoard(rng) {
-  const center = { q: -1, r: 0 };
-  const coords = [];
-  for (let r = -4; r <= 4; r++) {
-    for (let q = -4; q <= 4; q++) {
-      if (Math.abs(q + r) <= 4) coords.push({ q, r });
-    }
-  }
-
-  const mainKeys = new Set(coords.filter((c) => axialDistance(c, center) <= 2).map((c) => ckey(c.q, c.r)));
-  const islandGroups = [
-    [{ q: 1, r: -4 }, { q: 2, r: -4 }, { q: 2, r: -3 }],
-    [{ q: 3, r: -1 }, { q: 3, r: 0 }, { q: 4, r: -1 }],
-    [{ q: -1, r: 4 }, { q: 0, r: 4 }, { q: 0, r: 3 }],
-  ];
-  const islandByKey = new Map();
-  islandGroups.forEach((group, i) => group.forEach((c) => islandByKey.set(ckey(c.q, c.r), i + 1)));
-
-  let specs;
-  for (let attempt = 0; attempt < 2000; attempt++) {
-    const mainTerrain = shuffle([
-      ...Array(4).fill('lumber'),
-      ...Array(4).fill('wool'),
-      ...Array(4).fill('grain'),
-      ...Array(3).fill('brick'),
-      ...Array(3).fill('ore'),
-      'desert',
-    ], rng);
-    const mainNums = shuffle([2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12], rng);
-    const islandTerrain = shuffle(['gold', 'gold', 'grain', 'brick', 'brick', 'ore', 'ore', 'wool', 'lumber'], rng);
-    const islandNums = shuffle([3, 4, 5, 6, 8, 9, 10, 11, 12], rng);
-    let mt = 0;
-    let mn = 0;
-    let it = 0;
-    let inn = 0;
-    specs = coords.map((c) => {
-      const key = ckey(c.q, c.r);
-      if (mainKeys.has(key)) {
-        const terrain = mainTerrain[mt++];
-        return { ...c, terrain, island: 0, num: terrain === 'desert' ? null : mainNums[mn++] };
-      }
-      const island = islandByKey.get(key);
-      if (island) return { ...c, terrain: islandTerrain[it++], island, num: islandNums[inn++] };
-      return { ...c, terrain: 'sea', island: null, num: null };
-    });
-    if (noAdjacentRed(specs)) break;
-  }
-
-  const hexes = specs.map((x, id) => ({
-    id,
-    q: x.q,
-    r: x.r,
-    terrain: x.terrain,
-    island: x.island,
-    res: RES.includes(x.terrain) ? x.terrain : null,
-    num: x.num,
-    x: SQ3 * (x.q + x.r / 2),
-    y: 1.5 * x.r,
-    vertices: [],
-  }));
-  const vertices = {};
-  const edges = {};
-  for (const hex of hexes) {
-    const corners = [];
-    for (let i = 0; i < 6; i++) {
-      const ang = ((60 * i - 30) * Math.PI) / 180;
-      corners.push([hex.x + Math.cos(ang), hex.y + Math.sin(ang)]);
-    }
-    const keys = corners.map(([x, y]) => vkey(x, y));
-    keys.forEach((key, i) => {
-      if (!vertices[key]) vertices[key] = { id: key, x: corners[i][0], y: corners[i][1], hexes: [], nbrs: [], edges: [], port: null };
-      vertices[key].hexes.push(hex.id);
-      hex.vertices.push(key);
-    });
-    for (let i = 0; i < 6; i++) {
-      const a = keys[i];
-      const b = keys[(i + 1) % 6];
-      const ek = a < b ? `${a}|${b}` : `${b}|${a}`;
-      if (!edges[ek]) edges[ek] = { id: ek, a: a < b ? a : b, b: a < b ? b : a, hexes: [] };
-      edges[ek].hexes.push(hex.id);
-    }
-  }
-  for (const e of Object.values(edges)) {
-    vertices[e.a].edges.push(e.id);
-    vertices[e.b].edges.push(e.id);
-    vertices[e.a].nbrs.push(e.b);
-    vertices[e.b].nbrs.push(e.a);
-  }
-
-  const mainCenter = { x: SQ3 * center.q, y: 0 };
-  const coast = Object.values(edges)
-    .filter((e) => {
-      const hs = e.hexes.map((id) => hexes[id]);
-      return hs.some((x) => x.island === 0) && hs.some((x) => x.terrain === 'sea');
-    })
-    .map((e) => {
-      const mx = (vertices[e.a].x + vertices[e.b].x) / 2;
-      const my = (vertices[e.a].y + vertices[e.b].y) / 2;
-      return { e, mx, my, ang: Math.atan2(my - mainCenter.y, mx - mainCenter.x) };
-    })
-    .sort((a, b) => a.ang - b.ang);
-  const types = shuffle(['any', 'any', 'any', 'any', 'brick', 'lumber', 'wool', 'grain', 'ore'], rng);
-  const offset = Math.floor(rng() * coast.length);
-  const ports = types.map((type, i) => {
-    const o = coast[(offset + Math.floor((i * coast.length) / 9)) % coast.length];
-    vertices[o.e.a].port = type;
-    vertices[o.e.b].port = type;
-    return { edge: o.e.id, type, x: o.mx, y: o.my, a: o.e.a, b: o.e.b };
-  });
-
-  const desertId = hexes.findIndex((h) => h.terrain === 'desert');
-  const pirateStartId = hexes
-    .filter((h) => h.terrain === 'sea')
-    .sort((a, b) => (b.x - a.x) || (a.y - b.y))[0].id;
-  return { hexes, vertices, edges, ports, desertId, pirateStartId, mainCenter };
-}
 
 export class SeafarersGame extends Game {
   constructor(options = {}) {
@@ -165,7 +28,7 @@ export class SeafarersGame extends Game {
       p.settledIslands = [];
     });
     this.log = [];
-    this.say(`바다 확장 시작! ${this.name(this.current)}부터 큰 섬에 마을을 놓습니다.`);
+    this.say(`항해사 확장 시작! ${this.name(this.current)}부터 큰 섬에 마을을 놓습니다.`);
   }
 
   vertexIslands(v) {
@@ -306,10 +169,15 @@ export class SeafarersGame extends Game {
     this.pendingGold = {};
     for (const hex of this.board.hexes) {
       if (hex.terrain !== 'gold' || hex.num !== t || hex.id === this.robber) continue;
+      let any = false;
       for (const v of hex.vertices) {
         const b = this.buildings[v];
-        if (b) this.pendingGold[b.owner] = (this.pendingGold[b.owner] || 0) + (b.type === 'city' ? 2 : 1);
+        if (b) {
+          this.pendingGold[b.owner] = (this.pendingGold[b.owner] || 0) + (b.type === 'city' ? 2 : 1);
+          any = true;
+        }
       }
+      if (any && this.lastProduction) this.lastProduction.hexes.push(hex.id);
     }
     if (Object.keys(this.pendingGold).length && this.log[this.log.length - 1] === '  이번에는 아무도 자원을 받지 못했습니다.') this.log.pop();
     for (const [pid, count] of Object.entries({ ...this.pendingGold })) {
@@ -343,6 +211,7 @@ export class SeafarersGame extends Game {
       this.players[p].res[r] += c;
     }
     delete this.pendingGold[p];
+    this.stats.gained[p] += need;
     this.say(`  ${this.name(p)} 금광 +${fmtHand(cards)}`);
     if (this.phase === 'gold' && !Object.keys(this.pendingGold).length) this.phase = 'main';
     return ok();
@@ -398,7 +267,8 @@ export class SeafarersGame extends Game {
       const r = pool[Math.floor(this.rng() * pool.length)];
       this.players[victim].res[r]--;
       this.players[p].res[r]++;
-      this.say(`  ${this.name(p)}이(가) ${this.name(victim)}에게서 카드 1장을 가져갔습니다.`);
+      this.stats.stolen[p]++;
+      this.say(`  ${iga(this.name(p))} ${this.name(victim)}에게서 카드 1장을 가져갔습니다.`);
     }
     return ok();
   }

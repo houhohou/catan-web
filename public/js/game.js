@@ -26,6 +26,21 @@ export const COSTS = {
 };
 export const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
 
+// 주격 조사: 받침이 있으면 '이', 없으면 '가'. '나'는 '내가'.
+export function iga(name) {
+  if (name === '나') return '내가';
+  const code = name.charCodeAt(name.length - 1);
+  const batchim = code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
+  return name + (batchim ? '이' : '가');
+}
+
+export const AI_PERSONAS = [
+  { name: 'AI', avatar: '🤖' },
+  { name: '루나', avatar: '🦊' },
+  { name: '카이', avatar: '🐻' },
+  { name: '모모', avatar: '🐰' },
+];
+
 const SQ3 = Math.sqrt(3);
 const ok = () => ({ ok: true });
 const fail = (error) => ({ ok: false, error });
@@ -163,7 +178,7 @@ export function buildBoard(rng) {
 // ---------------------------------------------------------------- 게임
 
 export class Game {
-  constructor({ numPlayers = 4, rng = Math.random, humans = [0] } = {}) {
+  constructor({ numPlayers = 4, rng = Math.random, humans = [0], aiLevel = 'normal' } = {}) {
     if (numPlayers < 3 || numPlayers > 4) throw new Error('3~4인만 지원합니다.');
     this.rng = rng;
     this.n = numPlayers;
@@ -171,9 +186,11 @@ export class Game {
     const colors = ['#1e88e5', '#e53935', '#fb8c00', '#f5f5f5'];
     this.players = Array.from({ length: numPlayers }, (_, i) => ({
       id: i,
-      name: humans.includes(i) ? '나' : `AI ${i}`,
+      name: humans.includes(i) ? '나' : AI_PERSONAS[i].name,
+      avatar: humans.includes(i) ? '🙂' : AI_PERSONAS[i].avatar,
       color: colors[i],
       isAI: !humans.includes(i),
+      level: aiLevel,
       res: emptyHand(),
       dev: [],
       knights: 0,
@@ -215,6 +232,13 @@ export class Game {
     this.pendingTrade = null;
     this.variant = 'base';
     this.targetVP = 10;
+    this.rollCount = 0;
+    this.lastProduction = null; // { roll, hexes } 가장 최근 주사위로 자원을 낸 타일
+    this.stats = {
+      dice: Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [n, 0])),
+      gained: Array(numPlayers).fill(0),
+      stolen: Array(numPlayers).fill(0),
+    };
     this.log = [];
     this.say(`게임 시작! ${this.name(this.current)}부터 마을을 놓습니다.`);
   }
@@ -352,6 +376,9 @@ export class Game {
     const d2 = forced ? forced[1] : 1 + Math.floor(this.rng() * 6);
     const t = d1 + d2;
     this.dice = [d1, d2];
+    this.rollCount++;
+    this.stats.dice[t]++;
+    this.lastProduction = { roll: t, hexes: [] };
     this.say(`🎲 ${this.name(p)}: ${d1} + ${d2} = ${t}`);
     if (t === 7) {
       this.pendingDiscard = {};
@@ -371,10 +398,15 @@ export class Game {
     const gains = this.players.map(() => emptyHand());
     for (const hex of this.board.hexes) {
       if (hex.num !== t || hex.id === this.robber || !hex.res) continue;
+      let any = false;
       for (const v of hex.vertices) {
         const b = this.buildings[v];
-        if (b) gains[b.owner][hex.res] += b.type === 'city' ? 2 : 1;
+        if (b) {
+          gains[b.owner][hex.res] += b.type === 'city' ? 2 : 1;
+          any = true;
+        }
       }
+      if (any && this.lastProduction) this.lastProduction.hexes.push(hex.id);
     }
     for (const r of RES) {
       const demand = gains.reduce((s, g) => s + g[r], 0);
@@ -393,7 +425,7 @@ export class Game {
           gains[who[0]][r] = give;
         } else {
           gains.forEach((g) => (g[r] = 0));
-          this.say(`은행에 ${RES_KO[r]}이(가) 모자라 아무도 받지 못했습니다.`);
+          this.say(`은행에 ${iga(RES_KO[r])} 모자라 아무도 받지 못했습니다.`);
         }
       }
     }
@@ -401,6 +433,7 @@ export class Game {
     gains.forEach((g, i) => {
       if (sumHand(g)) {
         any = true;
+        this.stats.gained[i] += sumHand(g);
         this.say(`  ${this.name(i)} +${fmtHand(g)}`);
       }
     });
@@ -451,7 +484,8 @@ export class Game {
       const r = pool[Math.floor(this.rng() * pool.length)];
       this.players[victim].res[r]--;
       this.players[p].res[r]++;
-      this.say(`  ${this.name(p)}이(가) ${this.name(victim)}에게서 카드 1장을 가져갔습니다.`);
+      this.stats.stolen[p]++;
+      this.say(`  ${iga(this.name(p))} ${this.name(victim)}에게서 카드 1장을 가져갔습니다.`);
       this.lastSteal = { from: victim, to: p, res: r };
     }
     return ok();
@@ -548,7 +582,7 @@ export class Game {
     if (holder === before) return;
 
     const label = this.variant === 'seafarers' ? '가장 긴 교역로' : '가장 긴 도로';
-    if (before !== -1) this.say(`↩️ ${this.name(before)}이(가) ${label} 점수 카드(+2)를 잃었습니다.`);
+    if (before !== -1) this.say(`↩️ ${iga(this.name(before))} ${label} 점수 카드(+2)를 잃었습니다.`);
     if (holder !== -1) this.say(`🛣️ ${this.name(holder)}에게 ${label} 점수 카드(+2)가 넘어갔습니다. (${lens[holder]}칸)`);
     else if (best >= 5) this.say(`${label}가 동점이라 점수 카드(+2)를 아무도 갖지 않습니다.`);
   }
@@ -557,7 +591,7 @@ export class Game {
     const cur = this.armyHolder === -1 ? 2 : this.players[this.armyHolder].knights;
     if (k >= 3 && k > cur && this.armyHolder !== p) {
       this.armyHolder = p;
-      this.say(`⚔️ ${this.name(p)}이(가) 최대 기사단을 차지했습니다.`);
+      this.say(`⚔️ ${iga(this.name(p))} 최대 기사단을 차지했습니다.`);
     }
   }
 
@@ -667,7 +701,7 @@ export class Game {
       get: Object.fromEntries(RES.map((r) => [r, get[r] || 0])),
     };
     this.phase = 'tradeResponse';
-    this.say(`🤝 ${this.name(p)}이(가) ${this.name(q)}에게 거래를 제안했습니다.`);
+    this.say(`🤝 ${iga(this.name(p))} ${this.name(q)}에게 거래를 제안했습니다.`);
     return ok();
   }
   respondTrade(q, accept) {
@@ -680,7 +714,7 @@ export class Game {
     this.pendingTrade = null;
     this.phase = 'main';
     if (!accept) {
-      this.say(`${this.name(q)}이(가) ${this.name(offer.from)}의 거래를 거절했습니다.`);
+      this.say(`${iga(this.name(q))} ${this.name(offer.from)}의 거래를 거절했습니다.`);
       return ok();
     }
     return this.exchangeTrade(offer.from, offer.to, offer.give, offer.get);
@@ -695,10 +729,10 @@ export class Game {
     this.pendingTrade = null;
     this.phase = 'main';
     if (!accept) {
-      this.say(`${this.name(offer.from)}이(가) ${this.name(q)}의 역제안을 거절했습니다.`);
+      this.say(`${iga(this.name(offer.from))} ${this.name(q)}의 역제안을 거절했습니다.`);
       return ok();
     }
-    this.say(`${this.name(offer.from)}이(가) ${this.name(q)}의 역제안을 승낙했습니다.`);
+    this.say(`${iga(this.name(offer.from))} ${this.name(q)}의 역제안을 승낙했습니다.`);
     return this.exchangeTrade(q, offer.from, give, get);
   }
   validateTrade(p, q, give, get) {
@@ -743,6 +777,18 @@ export class Game {
     this.devPlayed = false;
     this.actionCount = 0;
     return ok();
+  }
+
+  // ----- 저장 / 불러오기 (rng 함수는 저장하지 않는다)
+  serialize() {
+    const { rng, ...data } = this;
+    return JSON.stringify(data);
+  }
+  restore(json) {
+    const rng = this.rng;
+    Object.assign(this, JSON.parse(json));
+    this.rng = rng;
+    return this;
   }
 
   // ----- 점검용

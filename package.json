@@ -1,12 +1,12 @@
 {
   "name": "catan-web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "카탄 오리지널 웹게임 (3~4인, 나 vs AI)",
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/rules.js && node test/expansion.js && node test/sim.js && node test/sea-sim.js"
+    "test": "node test/rules.js && node test/expansion.js && node test/features.js && node test/sim.js && node test/sea-sim.js"
   },
   "engines": {
     "node": ">=18"

@@ -9,35 +9,36 @@
 </head>
 <body>
   <section id="start">
-    <h1>카탄</h1>
-    <p class="sub">오리지널 또는 바다 확장 · 나 vs AI</p>
-    <div class="variant-grid">
-      <section class="variant-card">
-        <h2>🏝️ 오리지널</h2>
-        <p>기본 섬에서 승점 10점을 먼저 만듭니다.</p>
-        <div class="choices">
-          <button class="big" data-n="3" data-variant="base">3인<br><small>나 + AI 2명</small></button>
-          <button class="big" data-n="4" data-variant="base">4인<br><small>나 + AI 3명</small></button>
-        </div>
-      </section>
-      <section class="variant-card sea-card">
-        <h2>⛵ 바다 확장</h2>
-        <p>새로운 해안을 향하여 · 승점 14점</p>
-        <div class="choices">
-          <button class="big" data-n="3" data-variant="seafarers">3인<br><small>나 + AI 2명</small></button>
-          <button class="big" data-n="4" data-variant="seafarers">4인<br><small>나 + AI 3명</small></button>
-        </div>
-      </section>
+    <div class="start-card">
+      <div class="logo" aria-hidden="true"><i class="hx lumber"></i><i class="hx brick"></i><i class="hx grain"></i><i class="hx wool"></i><i class="hx ore"></i></div>
+      <h1>카탄</h1>
+      <p class="sub">섬을 개척해 먼저 목표 승점을 모으세요 · 나 vs AI</p>
+      <div id="start-panel"></div>
     </div>
-    <p class="hint">마을과 길을 놓고 자원을 모으세요. 바다에서는 배로 새 섬을 찾습니다.</p>
   </section>
 
   <main id="game" hidden>
     <div id="board-wrap">
-      <div id="banner"></div>
+      <div id="topbar">
+        <div id="banner"></div>
+        <div id="tools">
+          <button id="btn-speed" title="AI 진행 속도"></button>
+          <button id="btn-sound" title="효과음 켜기/끄기"></button>
+          <button id="btn-stats" title="주사위와 자원 통계">📊 통계</button>
+          <button id="btn-home" title="처음 화면 (게임은 자동 저장됩니다)">🏠 처음</button>
+        </div>
+      </div>
       <div id="board-stage">
         <section id="live-log" aria-label="실시간 기록"></section>
-        <svg id="board" viewBox="-335 -300 670 600" role="img" aria-label="카탄 보드"></svg>
+        <div id="board-box">
+          <svg id="board" viewBox="-390 -352 780 704" role="img" aria-label="카탄 보드"></svg>
+          <div id="dice-tray" hidden>
+            <div class="die" id="die1"></div>
+            <div class="die" id="die2"></div>
+            <span id="dice-sum"></span>
+          </div>
+          <div id="gain-pop" hidden></div>
+        </div>
       </div>
     </div>
     <aside id="side"></aside>

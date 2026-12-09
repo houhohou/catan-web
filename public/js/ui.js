@@ -1,4 +1,4 @@
-import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand } from './game.js';
+import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand, iga } from './game.js';
 import { SeafarersGame } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
 
@@ -40,76 +40,6 @@ const PLAYER_PALETTES = [
   { fill: '#ec8b24', dark: '#9c5312', light: '#ffc36c' },
   { fill: '#ece8df', dark: '#8c969c', light: '#ffffff' },
 ];
-
-function drawTerrainDraft(svg, terrain, cx, cy) {
-  const t = TERRAIN[terrain];
-  const group = s('g', { class: 'terrain-art', 'pointer-events': 'none' });
-  const line = (x1, y1, x2, y2, attrs = {}) => s('line', { x1, y1, x2, y2, stroke: t.ink, 'stroke-width': 2, 'stroke-linecap': 'round', ...attrs });
-
-  if (terrain === 'lumber') {
-    [[-24, -16, 0.9], [22, -15, 0.8], [-34, 15, 0.7], [30, 18, 0.75], [0, -25, 1]].forEach(([x, y, scale]) => {
-      group.append(
-        s('line', { x1: cx + x, y1: cy + y + 7 * scale, x2: cx + x, y2: cy + y + 19 * scale, stroke: '#694229', 'stroke-width': 4 * scale, 'stroke-linecap': 'round' }),
-        s('polygon', { points: `${cx + x},${cy + y - 14 * scale} ${cx + x - 13 * scale},${cy + y + 8 * scale} ${cx + x + 13 * scale},${cy + y + 8 * scale}`, fill: t.ink, stroke: '#174321', 'stroke-width': 1.2 }),
-        s('polygon', { points: `${cx + x},${cy + y - 6 * scale} ${cx + x - 16 * scale},${cy + y + 15 * scale} ${cx + x + 16 * scale},${cy + y + 15 * scale}`, fill: t.accent, stroke: t.ink, 'stroke-width': 1.2 }),
-      );
-    });
-  } else if (terrain === 'wool') {
-    group.append(s('path', { d: `M${cx - 48} ${cy + 20} Q${cx - 20} ${cy - 1} ${cx + 8} ${cy + 18} T${cx + 52} ${cy + 12}`, fill: 'none', stroke: t.ink, 'stroke-width': 3, opacity: 0.55 }));
-    [[-27, -14], [25, -12], [-3, 24]].forEach(([x, y]) => {
-      group.append(
-        s('circle', { cx: cx + x - 7, cy: cy + y, r: 8, fill: '#fff9e9', stroke: '#5c5748', 'stroke-width': 1.4 }),
-        s('circle', { cx: cx + x, cy: cy + y - 2, r: 8, fill: '#fff9e9', stroke: '#5c5748', 'stroke-width': 1.4 }),
-        s('circle', { cx: cx + x + 7, cy: cy + y, r: 8, fill: '#fff9e9', stroke: '#5c5748', 'stroke-width': 1.4 }),
-        s('circle', { cx: cx + x + 13, cy: cy + y + 1, r: 5, fill: '#554b42' }),
-        line(cx + x - 5, cy + y + 7, cx + x - 6, cy + y + 14, { stroke: '#554b42', 'stroke-width': 1.5 }),
-        line(cx + x + 5, cy + y + 7, cx + x + 6, cy + y + 14, { stroke: '#554b42', 'stroke-width': 1.5 }),
-      );
-    });
-  } else if (terrain === 'grain') {
-    [-35, -21, -7, 7, 21, 35].forEach((x, i) => {
-      const top = cy - 30 + (i % 2) * 7;
-      group.append(line(cx + x, cy + 32, cx + x, top, { 'stroke-width': 2.4 }));
-      for (let n = 0; n < 4; n++) {
-        const yy = top + 8 + n * 7;
-        group.append(
-          s('ellipse', { cx: cx + x - 4, cy: yy, rx: 5, ry: 2.5, transform: `rotate(32 ${cx + x - 4} ${yy})`, fill: t.accent, stroke: t.ink, 'stroke-width': 0.8 }),
-          s('ellipse', { cx: cx + x + 4, cy: yy + 2, rx: 5, ry: 2.5, transform: `rotate(-32 ${cx + x + 4} ${yy + 2})`, fill: t.accent, stroke: t.ink, 'stroke-width': 0.8 }),
-        );
-      }
-    });
-  } else if (terrain === 'brick') {
-    [[-34, -22], [2, -22], [-48, -2], [-12, -2], [24, -2], [-34, 18], [2, 18]].forEach(([x, y]) => {
-      group.append(s('rect', { x: cx + x, y: cy + y, width: 31, height: 16, rx: 3, fill: t.accent, stroke: t.ink, 'stroke-width': 1.8 }));
-      group.append(line(cx + x + 5, cy + y + 5, cx + x + 24, cy + y + 5, { stroke: '#f4b094', 'stroke-width': 1, opacity: 0.8 }));
-    });
-  } else if (terrain === 'ore') {
-    group.append(
-      s('polygon', { points: `${cx - 52},${cy + 30} ${cx - 20},${cy - 34} ${cx + 8},${cy + 30}`, fill: t.ink, stroke: '#3e4a53', 'stroke-width': 2 }),
-      s('polygon', { points: `${cx - 20},${cy - 34} ${cx - 30},${cy - 13} ${cx - 18},${cy - 17} ${cx - 8},${cy - 8}`, fill: '#e8edf0' }),
-      s('polygon', { points: `${cx - 5},${cy + 30} ${cx + 24},${cy - 24} ${cx + 54},${cy + 30}`, fill: t.accent, stroke: t.ink, 'stroke-width': 2 }),
-      s('polygon', { points: `${cx + 24},${cy - 24} ${cx + 14},${cy - 5} ${cx + 25},${cy - 9} ${cx + 34},${cy + 1}`, fill: '#f3f6f7' }),
-      s('circle', { cx: cx + 34, cy: cy + 19, r: 4, fill: '#4a5963' }),
-      s('circle', { cx: cx - 32, cy: cy + 19, r: 3, fill: '#c0cbd1' }),
-    );
-  } else if (terrain === 'desert') {
-    group.append(
-      s('path', { d: `M${cx - 55} ${cy + 12} Q${cx - 25} ${cy - 15} ${cx + 5} ${cy + 10} T${cx + 57} ${cy + 4}`, fill: 'none', stroke: t.ink, 'stroke-width': 4, 'stroke-linecap': 'round' }),
-      s('path', { d: `M${cx - 45} ${cy + 31} Q${cx - 15} ${cy + 10} ${cx + 18} ${cy + 30} T${cx + 50} ${cy + 24}`, fill: 'none', stroke: t.accent, 'stroke-width': 7, 'stroke-linecap': 'round' }),
-      s('path', { d: `M${cx + 27} ${cy - 30} v28 M${cx + 27} ${cy - 18} q-12 -2 -12 -11 M${cx + 27} ${cy - 13} q11 -1 11 -10`, fill: 'none', stroke: '#4d7f45', 'stroke-width': 4, 'stroke-linecap': 'round' }),
-    );
-  } else if (terrain === 'gold') {
-    group.append(
-      s('polygon', { points: `${cx - 50},${cy + 31} ${cx - 12},${cy - 25} ${cx + 12},${cy + 31}`, fill: t.ink, stroke: '#6f4d0e', 'stroke-width': 2 }),
-      s('polygon', { points: `${cx - 6},${cy + 31} ${cx + 25},${cy - 16} ${cx + 53},${cy + 31}`, fill: '#b67e1b', stroke: t.ink, 'stroke-width': 2 }),
-      ...[[-28, 7], [8, -8], [31, 14], [4, 27]].map(([x, y]) => s('path', { d: `M${cx + x} ${cy + y - 6} v12 M${cx + x - 6} ${cy + y} h12`, stroke: '#fff4a6', 'stroke-width': 3, 'stroke-linecap': 'round' })),
-    );
-  } else if (terrain === 'sea') {
-    [-22, 0, 22].forEach((y, i) => group.append(s('path', { d: `M${cx - 52} ${cy + y} q13 -9 26 0 t26 0 t26 0 t26 0`, fill: 'none', stroke: i === 1 ? '#b5e8f2' : t.accent, 'stroke-width': 3, 'stroke-linecap': 'round', opacity: 0.75 })));
-    group.append(s('circle', { cx: cx + 34, cy: cy - 28, r: 4, fill: '#d7f4f8', opacity: 0.65 }));
-  }
-  svg.append(group);
-}
 
 function drawTerrainArt(svg, terrain, cx, cy) {
   const t = TERRAIN[terrain];
@@ -242,21 +172,89 @@ let aiTimer = null;
 let modalKind = null;
 let spectate = false;
 let selectedShip = null;
+let seen = null; // 직전 화면 상태. 바뀐 부분에만 효과(주사위, 소리, 말풍선)를 낸다.
+let chat = null; // { who, text, until }
+
+const SAVE_KEY = 'catan-save-v1';
+const SETTINGS_KEY = 'catan-settings-v1';
+const SPEEDS = {
+  slow: { label: '🐢 느리게', k: 1.7 },
+  normal: { label: '▶ 보통', k: 1 },
+  fast: { label: '⏩ 빠르게', k: 0.35 },
+};
+const LEVEL_KO = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const VARIANT_KO = { base: '오리지널', seafarers: '항해사 확장' };
+
+// localStorage 값은 믿지 않는다. 읽은 뒤 허용된 값인지 다시 확인한다.
+function loadJSON(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+function saveJSON(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장소를 못 쓰면 저장 없이 진행한다 */ }
+}
+const settings = { variant: 'base', players: 4, level: 'normal', speed: 'normal', sound: true };
+{
+  const stored = loadJSON(SETTINGS_KEY) || {};
+  if (VARIANT_KO[stored.variant]) settings.variant = stored.variant;
+  if (stored.players === 3 || stored.players === 4) settings.players = stored.players;
+  if (LEVEL_KO[stored.level]) settings.level = stored.level;
+  if (SPEEDS[stored.speed]) settings.speed = stored.speed;
+  settings.sound = stored.sound !== false;
+}
+const validSave = (save) =>
+  !!save && !!VARIANT_KO[save.variant] && (save.players === 3 || save.players === 4) && !!LEVEL_KO[save.level] && typeof save.data === 'string';
 
 // ------------------------------------------------------------ 시작
 
-function startGame(n, seed, variant = 'base') {
-  spectate = new URLSearchParams(location.search).has('spectate');
-  const rng = seed ? mulberry32(seed) : Math.random;
+function newGame(variant, n, level, seed) {
   const GameType = variant === 'seafarers' ? SeafarersGame : Game;
-  game = new GameType({ numPlayers: n, rng, humans: spectate ? [] : [ME] });
+  return new GameType({ numPlayers: n, rng: seed ? mulberry32(seed) : Math.random, humans: spectate ? [] : [ME], aiLevel: level });
+}
+
+function enterGame() {
   mode = null;
   selectedShip = null;
+  seen = null;
+  chat = null;
   closeModal();
   $('#start').hidden = true;
   $('#game').hidden = false;
+  $('#dice-tray').hidden = true;
+  updateTools();
   render();
   pump();
+}
+
+function startGame(n, seed, variant = 'base', level = 'normal') {
+  spectate = new URLSearchParams(location.search).has('spectate');
+  game = newGame(VARIANT_KO[variant] ? variant : 'base', n, LEVEL_KO[level] ? level : 'normal', seed);
+  enterGame();
+}
+
+function resumeGame() {
+  const save = loadJSON(SAVE_KEY);
+  if (!validSave(save)) return renderStart();
+  spectate = false;
+  try {
+    game = newGame(save.variant, save.players, save.level, 0).restore(save.data);
+    enterGame();
+  } catch {
+    game = null;
+    try { localStorage.removeItem(SAVE_KEY); } catch { /* 무시 */ }
+    showStart();
+    toast('저장된 게임을 불러오지 못해 지웠습니다.');
+  }
+}
+
+function autosave() {
+  if (spectate) return;
+  if (game.phase === 'gameOver') {
+    try { localStorage.removeItem(SAVE_KEY); } catch { /* 무시 */ }
+    return;
+  }
+  if (game.waitingFor() !== ME) return; // 내 입력을 기다릴 때만 저장한다
+  const level = game.players.find((p) => p.isAI)?.level;
+  saveJSON(SAVE_KEY, { variant: game.variant, players: game.n, level: LEVEL_KO[level] ? level : 'normal', turn: game.turnNo, data: game.serialize() });
 }
 
 function showStart() {
@@ -265,16 +263,58 @@ function showStart() {
   closeModal();
   $('#game').hidden = true;
   $('#start').hidden = false;
+  renderStart();
 }
 
-for (const b of document.querySelectorAll('#start button[data-n]')) {
-  b.addEventListener('click', () => startGame(Number(b.dataset.n), 0, b.dataset.variant || 'base'));
+function renderStart() {
+  const seg = (key, options) =>
+    h('div', { class: 'seg' }, options.map(([value, label, sub]) =>
+      h('button', {
+        class: settings[key] === value ? 'sel' : '',
+        onclick: () => { settings[key] = value; saveJSON(SETTINGS_KEY, settings); renderStart(); },
+      }, h('b', {}, label), h('small', {}, sub)),
+    ));
+  const save = loadJSON(SAVE_KEY);
+  $('#start-panel').replaceChildren(...[
+    validSave(save)
+      ? h('button', { class: 'resume', onclick: resumeGame },
+          h('b', {}, '▶ 이어하기'),
+          h('small', {}, `${VARIANT_KO[save.variant]} · ${save.players}인 · ${LEVEL_KO[save.level]} · ${Number(save.turn) || 0}턴째`))
+      : null,
+    h('div', { class: 'opt' }, h('h3', {}, '게임'), seg('variant', [
+      ['base', '🏝️ 오리지널', '기본 섬 · 승점 10점'],
+      ['seafarers', '⛵ 항해사 확장', '배·해적·금광 · 승점 14점'],
+    ])),
+    h('div', { class: 'opt' }, h('h3', {}, '인원'), seg('players', [
+      [3, '3인', '나 + AI 2명'],
+      [4, '4인', '나 + AI 3명'],
+    ])),
+    h('div', { class: 'opt' }, h('h3', {}, 'AI 난이도'), seg('level', [
+      ['easy', '쉬움', '실수가 잦음'],
+      ['normal', '보통', '기본 실력'],
+      ['hard', '어려움', '빈틈없는 운영'],
+    ])),
+    h('button', { class: 'primary start-go', onclick: () => startGame(settings.players, 0, settings.variant, settings.level) }, '게임 시작'),
+  ].filter(Boolean));
 }
-{
-  const q = new URLSearchParams(location.search);
-  const n = Number(q.get('players'));
-  if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0, q.get('variant') || 'base');
+
+function updateTools() {
+  $('#btn-speed').textContent = SPEEDS[settings.speed].label;
+  $('#btn-sound').textContent = settings.sound ? '🔊 소리' : '🔇 소리';
 }
+$('#btn-speed').addEventListener('click', () => {
+  const order = Object.keys(SPEEDS);
+  settings.speed = order[(order.indexOf(settings.speed) + 1) % order.length];
+  saveJSON(SETTINGS_KEY, settings);
+  updateTools();
+});
+$('#btn-sound').addEventListener('click', () => {
+  settings.sound = !settings.sound;
+  saveJSON(SETTINGS_KEY, settings);
+  updateTools();
+});
+$('#btn-stats').addEventListener('click', () => { if (game) openStats(); });
+$('#btn-home').addEventListener('click', showStart);
 
 // ------------------------------------------------------------ AI 진행
 
@@ -283,7 +323,7 @@ function pump() {
   if (!game || game.phase === 'gameOver') return;
   const w = game.waitingFor();
   if (w < 0 || !game.players[w].isAI) return;
-  const delay = game.phase === 'roll' ? 700 : game.phase.startsWith('setup') ? 350 : 450;
+  const delay = (game.phase === 'roll' ? 700 : game.phase.startsWith('setup') ? 350 : 450) * SPEEDS[settings.speed].k;
   aiTimer = setTimeout(() => {
     aiStep(game);
     render();
@@ -308,9 +348,11 @@ function render() {
   if (!game) return;
   if (mode && (game.phase !== 'main' || game.waitingFor() !== ME)) mode = null;
   renderBoard();
+  effects();
   renderSide();
   renderBanner();
   renderLiveLog();
+  autosave();
   if (!spectate && game.phase === 'discard' && game.pendingDiscard[ME] !== undefined && !modalKind) openDiscard();
   if (!spectate && game.phase === 'gold' && game.pendingGold?.[ME] !== undefined && !modalKind) openGoldChoice();
   if (!spectate && game.phase === 'chooseThreat' && game.current === ME && !modalKind) openThreatChoice();
@@ -365,9 +407,34 @@ function renderBoard() {
     const minY = Math.min(...ys) - pad;
     svg.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) - Math.min(...xs) + pad * 2} ${Math.max(...ys) - Math.min(...ys) + pad * 2}`);
   } else {
-    svg.setAttribute('viewBox', '-335 -300 670 600');
+    svg.setAttribute('viewBox', '-390 -352 780 704');
   }
   const P = (v) => [v.x * S, v.y * S];
+
+  // 타일 그림이 육각형 밖으로 삐져나오지 않게 자르는 틀
+  const hexAt = (cx, cy, radius) => [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = ((60 * i - 30) * Math.PI) / 180;
+    return `${cx + Math.cos(a) * radius},${cy + Math.sin(a) * radius}`;
+  }).join(' ');
+  svg.append(s('defs', {}, s('clipPath', { id: 'hexclip' }, s('polygon', { points: hexAt(0, 0, S - 1.5) }))));
+  const drawArt = (terrain, cx, cy) => {
+    const art = s('g', { transform: `translate(${cx},${cy})`, 'clip-path': 'url(#hexclip)', 'pointer-events': 'none' });
+    drawTerrainArt(art, terrain, 0, 0);
+    svg.append(art);
+  };
+
+  // 오리지널: 실제 보드처럼 섬 둘레를 바다 타일로 두른다 (장식용, 규칙과 무관)
+  if (game.variant !== 'seafarers') {
+    for (let q = -3; q <= 3; q++) {
+      for (let r = -3; r <= 3; r++) {
+        if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) !== 3) continue;
+        const cx = Math.sqrt(3) * (q + r / 2) * S;
+        const cy = 1.5 * r * S;
+        svg.append(s('polygon', { points: hexAt(cx, cy, S), fill: TERRAIN.sea.color, stroke: '#2a7ea2', 'stroke-width': 2, 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
+        drawArt('sea', cx, cy);
+      }
+    }
+  }
 
   // 항구
   for (const port of B.ports) {
@@ -411,7 +478,7 @@ function renderBoard() {
       'stroke-linejoin': 'round',
       class: 'board-tile',
     }));
-    drawTerrainArt(svg, hex.terrain, cx, cy);
+    drawArt(hex.terrain, cx, cy);
     if (hex.num) {
       const red = hex.num === 6 || hex.num === 8;
       svg.append(
@@ -419,6 +486,19 @@ function renderBoard() {
         s('circle', { cx, cy: cy + 4, r: 14.5, fill: 'none', stroke: '#b79b62', 'stroke-width': 1, 'stroke-dasharray': '2 3' }),
         s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, fill: red ? '#c62828' : '#21170d' }, hex.num),
         s('text', { x: cx, y: cy + 18, 'text-anchor': 'middle', 'font-size': 7, 'font-weight': 700, fill: red ? '#c62828' : '#4b371d' }, '•'.repeat(PIPS[hex.num])),
+      );
+    }
+  }
+
+  // 방금 주사위로 자원을 낸 타일 표시 (다음 굴림 전까지)
+  if (game.dice && game.lastProduction) {
+    for (const id of game.lastProduction.hexes) {
+      const hex = B.hexes[id];
+      if (!hex) continue;
+      const pts = hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
+      svg.append(
+        s('polygon', { points: pts, fill: 'rgba(255, 243, 160, 0.14)', stroke: '#fff2a0', 'stroke-width': 5, 'stroke-linejoin': 'round', 'pointer-events': 'none' }),
+        s('circle', { cx: hex.x * S, cy: hex.y * S + 4, r: 21.5, fill: 'none', stroke: '#ffd84a', 'stroke-width': 3.5, 'pointer-events': 'none' }),
       );
     }
   }
@@ -560,25 +640,25 @@ function bannerText() {
   const who = g.name(w);
   switch (g.phase) {
     case 'setupSettlement':
-      return mine ? '📍 마을을 놓을 곳을 누르세요. (노란 점)' : `${who}이(가) 마을을 놓는 중…`;
+      return mine ? '📍 마을을 놓을 곳을 누르세요. (노란 점)' : `${iga(who)} 마을을 놓는 중…`;
     case 'setupRoad':
-      return mine ? (g.variant === 'seafarers' ? '🛣️⛵ 주황 도로 또는 하늘색 배를 누르세요.' : '🛣️ 방금 놓은 마을에 이어지는 도로를 누르세요.') : `${who}이(가) 길을 놓는 중…`;
+      return mine ? (g.variant === 'seafarers' ? '🛣️⛵ 주황 도로 또는 하늘색 배를 누르세요.' : '🛣️ 방금 놓은 마을에 이어지는 도로를 누르세요.') : `${iga(who)} 길을 놓는 중…`;
     case 'roll':
       return mine ? '🎲 주사위를 굴리세요. (기사 카드는 굴리기 전에도 쓸 수 있어요)' : `${who}의 차례…`;
     case 'discard':
-      return mine ? '🃏 7이 나왔습니다. 카드를 버려야 합니다.' : `${who}이(가) 카드를 버리는 중…`;
+      return mine ? '🃏 7이 나왔습니다. 카드를 버려야 합니다.' : `${iga(who)} 카드를 버리는 중…`;
     case 'gold':
-      return mine ? '✨ 금광에서 받을 자원을 고르세요.' : `${who}이(가) 금광 자원을 고르는 중…`;
+      return mine ? '✨ 금광에서 받을 자원을 고르세요.' : `${iga(who)} 금광 자원을 고르는 중…`;
     case 'chooseThreat':
-      return mine ? '⚔️ 도둑 또는 해적을 고르세요.' : `${who}이(가) 도둑이나 해적을 고르는 중…`;
+      return mine ? '⚔️ 도둑 또는 해적을 고르세요.' : `${iga(who)} 도둑이나 해적을 고르는 중…`;
     case 'tradeResponse':
-      return mine ? `🤝 ${game.name(game.pendingTrade.from)}의 거래 제안에 답하세요.` : `${who}이(가) 거래를 검토하는 중…`;
+      return mine ? `🤝 ${game.name(game.pendingTrade.from)}의 거래 제안에 답하세요.` : `${iga(who)} 거래를 검토하는 중…`;
     case 'moveRobber':
-      return mine ? '🥷 도둑을 옮길 땅 타일을 누르세요.' : `${who}이(가) 도둑을 옮기는 중…`;
+      return mine ? '🥷 도둑을 옮길 땅 타일을 누르세요.' : `${iga(who)} 도둑을 옮기는 중…`;
     case 'movePirate':
-      return mine ? '☠️ 해적을 옮길 바다 타일을 누르세요.' : `${who}이(가) 해적을 옮기는 중…`;
+      return mine ? '☠️ 해적을 옮길 바다 타일을 누르세요.' : `${iga(who)} 해적을 옮기는 중…`;
     case 'roadBuilding':
-      return mine ? `🛣️ 공짜 길 ${g.rbLeft}개를 놓으세요.` : `${who}이(가) 길을 놓는 중…`;
+      return mine ? `🛣️ 공짜 길 ${g.rbLeft}개를 놓으세요.` : `${iga(who)} 길을 놓는 중…`;
     case 'main':
       if (!mine) return `${who}의 차례…`;
       if (mode === 'road') return '🛣️ 도로를 지을 곳을 누르세요. (취소: 같은 버튼 다시)';
@@ -593,7 +673,9 @@ function bannerText() {
   }
 }
 function renderBanner() {
-  $('#banner').textContent = bannerText();
+  const banner = $('#banner');
+  banner.textContent = bannerText();
+  banner.classList.toggle('mine', !spectate && game.phase !== 'gameOver' && game.waitingFor() === ME);
 }
 
 function logKind(text) {
@@ -602,8 +684,7 @@ function logKind(text) {
   if (text.includes('거래') || text.startsWith('🤝')) return 'trade';
   if (text.includes('지었습니다') || text.includes('업그레이드') || text.includes('배를 만들') || text.includes('배를 이동')) return 'build';
   if (text.includes('도둑') || text.includes('해적') || text.includes('버렸습니다')) return 'danger';
-  if (text.trimStart().startsWith('AI') || text.trimStart().startsWith('나')) return 'event';
-  return 'resource';
+  return text.startsWith('  ') ? 'resource' : 'event';
 }
 
 function renderLiveLog() {
@@ -648,18 +729,27 @@ function renderSide() {
   const players = h(
     'div',
     { class: 'card' },
-    h('h4', {}, '플레이어'),
+    h('div', { class: 'card-title' },
+      h('h4', {}, `플레이어 · ${VARIANT_KO[g.variant] || ''}`),
+      h('span', { class: 'goal' }, `목표 ${g.targetVP}점`),
+    ),
     g.players.map((pl, i) => {
       const live = g.phase !== 'gameOver' && g.waitingFor() === i;
+      const vp = i === ME && !spectate ? g.totalVP(i) : g.publicVP(i);
+      const color = PLAYER_PALETTES[i].fill;
+      const says = chat && chat.who === i && Date.now() < chat.until ? chat.text : null;
       return h(
         'div',
         { class: 'pl' + (live ? ' cur' : '') },
-        h('span', { class: 'dot', style: `background:${pl.color}` }),
-        h('b', {}, (live ? '▶ ' : '') + pl.name),
+        h('span', { class: 'avatar', style: `border-color:${color}` }, pl.avatar || '🙂'),
+        h('b', {}, pl.name),
+        pl.isAI ? h('span', { class: 'lv' }, LEVEL_KO[pl.level] || '') : null,
         g.longestHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
         g.armyHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, '⚔️ 최대기사단 +2') : null,
-        h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `승점 ${i === ME && !spectate ? g.totalVP(i) : g.publicVP(i)}`),
-        h('span', { class: 'sub' }, `손패 ${g.cards(i)} · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 특별점수 ${pl.specialVP}` : `도로길이 ${pl.longestRoad}`}`),
+        h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `${vp}점`),
+        h('div', { class: 'vpbar' }, h('i', { style: `width:${Math.min(100, (vp / g.targetVP) * 100)}%;background:${color}` })),
+        h('span', { class: 'sub' }, `손패 ${g.cards(i)} · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 섬 점수 ${pl.specialVP}` : `도로 ${pl.longestRoad}`}`),
+        says ? h('div', { class: 'bubble' }, says) : null,
       );
     }),
   );
@@ -685,34 +775,38 @@ function renderSide() {
     'div',
     { class: 'card' },
     h('div', { class: 'card-title' },
-      h('h4', {}, spectate ? '관전 모드' : `내 손패 · ${g.variant === 'seafarers' ? '바다 확장' : '오리지널'}`),
+      h('h4', {}, spectate ? '관전 모드' : '내 손패'),
       h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
     ),
-    h('div', { class: 'hand' }, RES.map((r) => h('div', { class: 'chip' + (me.res[r] ? '' : ' zero'), title: RES_KO[r] }, `${RES_ICON[r]} ${me.res[r]}`))),
+    h('div', { class: 'hand' }, RES.map((r) =>
+      h('div', { class: 'chip' + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} · 은행 ${g.tradeRatio(ME, r)}:1` },
+        h('span', { class: 'ico' }, RES_ICON[r]), h('b', {}, me.res[r]), h('small', {}, RES_KO[r])),
+    )),
     h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
 
   // 행동
-  const diceText = g.dice ? `🎲 ${g.dice[0]} + ${g.dice[1]} = ${g.dice[0] + g.dice[1]}` : '🎲 -';
+  const cost = (c) => h('small', { class: 'cost' }, Object.entries(c).map(([r, n]) => RES_ICON[r].repeat(n)).join(''));
+  const build = (label, m, c, enabled) =>
+    h('button', { class: [mode === m ? 'on' : '', enabled ? 'afford' : ''].join(' ').trim(), disabled: !enabled, onclick: toggle(m) }, h('span', {}, label), cost(c));
+  const canBuyDev = inMain && g.can(ME, COSTS.dev) && g.devDeck.length > 0;
   const actions = h(
     'div',
     { class: 'card' },
-    h('div', { class: 'dice' }, diceText),
     h(
       'div',
       { class: 'actions' },
       h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기'),
-      h('button', { class: mode === 'road' ? 'on' : '', title: '벽돌1 목재1', disabled: !(inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length), onclick: toggle('road') }, '🛣️ 도로'),
-      g.variant === 'seafarers' ? h('button', { class: mode === 'ship' ? 'on' : '', title: '목재1 양모1', disabled: !(inMain && g.can(ME, COSTS.ship) && g.legalShips(ME).length), onclick: toggle('ship') }, '⛵ 배') : null,
+      build('🛣️ 도로', 'road', COSTS.road, inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length > 0),
+      g.variant === 'seafarers' ? build('⛵ 배', 'ship', COSTS.ship, inMain && g.can(ME, COSTS.ship) && g.legalShips(ME).length > 0) : null,
+      build('🏠 마을', 'settlement', COSTS.settlement, inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length > 0),
+      build('🏙️ 도시', 'city', COSTS.city, inMain && g.can(ME, COSTS.city) && g.legalCities(ME).length > 0),
+      h('button', { class: canBuyDev ? 'afford' : '', disabled: !canBuyDev, onclick: () => act(() => g.buyDev(ME)) }, h('span', {}, `🃏 발전카드 (${g.devDeck.length})`), cost(COSTS.dev)),
       g.variant === 'seafarers' ? h('button', { class: mode?.startsWith('moveShip') ? 'on' : '', disabled: !(inMain && g.movableShips(ME).length), onclick: toggle('moveShipSource') }, '↔️ 배 이동') : null,
-      h('button', { class: mode === 'settlement' ? 'on' : '', title: '벽돌1 목재1 양모1 곡물1', disabled: !(inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length), onclick: toggle('settlement') }, '🏠 마을'),
-      h('button', { class: mode === 'city' ? 'on' : '', title: '곡물2 광석3', disabled: !(inMain && g.can(ME, COSTS.city) && g.legalCities(ME).length), onclick: toggle('city') }, '🏙️ 도시'),
-      h('button', { title: '양모1 곡물1 광석1', disabled: !(inMain && g.can(ME, COSTS.dev) && g.devDeck.length), onclick: () => act(() => g.buyDev(ME)) }, `🃏 발전카드 (${g.devDeck.length})`),
       h('button', { disabled: !inMain, onclick: openBankTrade }, '🏦 은행/항구'),
       h('button', { disabled: !inMain, onclick: openPlayerTrade }, '🤝 플레이어 거래'),
-      h('button', { class: 'wide', disabled: !inMain, onclick: () => act(() => g.endTurn(ME)) }, '⏭ 턴 종료'),
+      h('button', { class: 'wide end', disabled: !inMain, onclick: () => act(() => g.endTurn(ME)) }, '⏭ 턴 종료'),
     ),
-    h('div', { class: 'sub', style: 'margin-top:8px;font-size:11px;color:#9bb4c4' }, `비용 · 도로 🧱🪵${g.variant === 'seafarers' ? ' · 배 🪵🐑' : ''} · 마을 🧱🪵🐑🌾 · 도시 🌾🌾⛏️⛏️⛏️ · 발전카드 🐑🌾⛏️`),
   );
 
   side.replaceChildren(players, hand, actions);
@@ -841,7 +935,7 @@ function openCounterTrade(offer) {
           const accepted = aiEvaluateTrade(game, offer.from, ME, give, get);
           const result = game.respondCounterTrade(ME, give, get, accepted);
           if (!result.ok) return toast(result.error);
-          toast(accepted ? `${game.name(offer.from)}이(가) 역제안을 승낙했습니다.` : `${game.name(offer.from)}이(가) 역제안을 거절했습니다.`);
+          toast(accepted ? `${iga(game.name(offer.from))} 역제안을 승낙했습니다.` : `${iga(game.name(offer.from))} 역제안을 거절했습니다.`);
           finish(close);
         } }, '역제안 보내기'),
         h('button', { onclick: () => { close(); openAITrade(); } }, '원래 제안'),
@@ -968,7 +1062,7 @@ function openPlayerTrade() {
           const others = game.players.map((_, i) => i).filter((i) => i !== ME);
           for (const q of others) {
             if (aiEvaluateTrade(game, q, ME, give, get) && game.playerTrade(ME, q, give, get).ok) return finish(close);
-            game.say(`${game.name(q)}이(가) 거래를 거절했습니다.`);
+            game.say(`${iga(game.name(q))} 거래를 거절했습니다.`);
           }
           toast('모두 거절했습니다. 조건을 바꿔 보세요.');
           render();
@@ -1019,20 +1113,196 @@ function openMonopoly() {
   );
 }
 
+function statsView() {
+  const g = game;
+  const over = g.phase === 'gameOver';
+  const max = Math.max(1, ...Object.values(g.stats.dice));
+  return h(
+    'div',
+    {},
+    h('h4', { class: 'stat-title' }, `주사위 ${g.rollCount}번`),
+    h('div', { class: 'histo' }, Object.keys(g.stats.dice).map((n) => {
+      const count = g.stats.dice[n];
+      return h('div', { class: 'bar' + (n === '7' ? ' seven' : '') },
+        h('span', { class: 'cnt' }, count),
+        h('i', { style: `height:${Math.round((count / max) * 100)}%` }),
+        h('b', {}, n));
+    })),
+    h('table', { class: 'score' },
+      h('tr', {}, ['플레이어', '승점', '받은 자원', '뺏은 카드'].map((x) => h('th', {}, x))),
+      g.players.map((pl, i) => h('tr', {},
+        h('td', {}, `${pl.avatar || ''} ${pl.name}`),
+        h('td', {}, over || (i === ME && !spectate) ? g.totalVP(i) : g.publicVP(i)),
+        h('td', {}, g.stats.gained[i]),
+        h('td', {}, g.stats.stolen[i]))),
+    ),
+  );
+}
+
+function openStats() {
+  openModal('stats', '📊 통계', (close) => h('div', {}, statsView(), h('button', { onclick: close }, '닫기')));
+}
+
 function openGameOver() {
-  openModal('over', game.winner === ME && !spectate ? '🎉 승리!' : `🏆 ${game.name(game.winner)} 승리`, () =>
+  const g = game;
+  const won = g.winner === ME && !spectate;
+  const level = g.players.find((p) => p.isAI)?.level || 'normal';
+  openModal('over', won ? '🎉 승리!' : `🏆 ${g.name(g.winner)} 승리`, () =>
     h(
       'div',
       {},
-      h('table', { class: 'score' }, game.players.map((pl, i) =>
-        h('tr', {}, h('td', {}, pl.name), h('td', {}, `승점 ${game.totalVP(i)}`), h('td', {}, `🏠${game.ownVertices(i, 'settlement').length} 🏙️${game.ownVertices(i, 'city').length} 🛣️${pl.longestRoad}`)),
-      )),
+      h('p', { class: 'sub' }, `${VARIANT_KO[g.variant] || ''} · ${g.n}인 · ${Math.ceil(g.turnNo / g.n)}라운드`),
+      statsView(),
       h('div', { class: 'row' },
-        h('button', { class: 'primary', onclick: showStart }, '새 게임'),
+        h('button', { class: 'primary', onclick: () => startGame(g.n, 0, g.variant, level) }, '같은 설정으로 다시'),
+        h('button', { onclick: showStart }, '처음 화면'),
         h('button', { onclick: () => { closeModal(); modalKind = 'over'; } }, '보드 보기'),
       ),
     ),
   false);
+}
+
+// ------------------------------------------------------------ 효과: 주사위, 소리, 말풍선
+
+const PIP_CELLS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+function setDie(el, value) {
+  el.replaceChildren(...Array.from({ length: 9 }, (_, i) => h('span', { class: PIP_CELLS[value]?.includes(i) ? 'pip on' : 'pip' })));
+}
+function showDice(animate) {
+  const tray = $('#dice-tray');
+  if (!game.dice) {
+    tray.classList.add('stale'); // 다음 굴림 전까지 지난 눈을 흐리게 둔다
+    return;
+  }
+  const total = game.dice[0] + game.dice[1];
+  setDie($('#die1'), game.dice[0]);
+  setDie($('#die2'), game.dice[1]);
+  $('#dice-sum').textContent = String(total);
+  tray.hidden = false;
+  tray.classList.remove('stale');
+  tray.classList.toggle('seven', total === 7);
+  if (animate) {
+    tray.classList.remove('rolling');
+    void tray.offsetWidth; // 애니메이션을 처음부터 다시 재생
+    tray.classList.add('rolling');
+  }
+}
+
+function popGain(text) {
+  const el = $('#gain-pop');
+  el.textContent = text;
+  el.hidden = false;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+}
+
+let actx = null;
+function audioReady() {
+  if (!settings.sound) return false;
+  try {
+    actx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch {
+    actx = null;
+  }
+  return !!actx && actx.state === 'running';
+}
+// 브라우저는 사용자가 한 번 누른 뒤에만 소리를 허용한다.
+document.addEventListener('pointerdown', () => { audioReady(); }, { passive: true });
+
+function tone(freq, at, dur, type = 'sine', vol = 0.07) {
+  const osc = actx.createOscillator();
+  const gain = actx.createGain();
+  const t0 = actx.currentTime + at;
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain).connect(actx.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.03);
+}
+const SFX = {
+  dice: () => [0, 0.06, 0.13, 0.21].forEach((at) => tone(220 + Math.random() * 260, at, 0.05, 'square', 0.035)),
+  build: () => { tone(392, 0, 0.09, 'triangle'); tone(523, 0.08, 0.14, 'triangle'); },
+  trade: () => { tone(880, 0, 0.1); tone(1175, 0.09, 0.16); },
+  danger: () => { tone(196, 0, 0.16, 'sawtooth', 0.05); tone(147, 0.13, 0.24, 'sawtooth', 0.05); },
+  score: () => [523, 659, 784].forEach((f, i) => tone(f, i * 0.09, 0.16, 'triangle')),
+  turn: () => { tone(659, 0, 0.1); tone(880, 0.1, 0.2); },
+  win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * 0.12, 0.26, 'triangle', 0.09)),
+  lose: () => [440, 370, 311, 262].forEach((f, i) => tone(f, i * 0.16, 0.28, 'sine', 0.06)),
+};
+function sfx(name) {
+  if (audioReady() && SFX[name]) SFX[name]();
+}
+
+const CHAT = {
+  steal: ['미안, 잘 쓸게요 😏', '이건 제가 가져갈게요!', '카드 고마워요~'],
+  robbed: ['앗, 내 카드…', '두고 봐요!', '그건 아끼던 건데 😢'],
+  brag: ['이제 제가 앞서가네요 ✨', '점수 카드 접수!', '따라올 수 있겠어요?'],
+  city: ['도시 완성! 🏙️', '생산량 두 배~'],
+  refuse: ['그 조건은 좀… 🙅', '다른 걸로 해봐요.'],
+  win: ['좋은 승부였어요! 🏆', '제가 이겼네요 😎'],
+  lose: ['축하해요, 졌네요 👏', '다음엔 안 져요!'],
+};
+function say(who, kind) {
+  const lines = CHAT[kind];
+  chat = { who, text: lines[Math.floor(Math.random() * lines.length)], until: Date.now() + 3600 };
+  setTimeout(() => { if (game && chat && Date.now() >= chat.until) { chat = null; renderSide(); } }, 3700);
+}
+function chatFor(line) {
+  game.players.forEach((pl, i) => {
+    if (!pl.isAI) return;
+    const nm = pl.name;
+    if (line.includes(`${iga(nm)} 나에게서 카드 1장`)) say(i, 'steal');
+    else if (line.includes(`내가 ${nm}에게서 카드 1장`)) say(i, 'robbed');
+    else if (line.includes(`${nm}에게`) && line.includes('점수 카드(+2)가 넘어갔습니다')) say(i, 'brag');
+    else if (line.includes(`${iga(nm)} 최대 기사단을 차지`)) say(i, 'brag');
+    else if (line.includes(`${iga(nm)} 나의 역제안을 거절`) || line.includes(`${iga(nm)} 거래를 거절`)) say(i, 'refuse');
+    else if (line.trimStart().startsWith(`${nm}: 도시로`) && Math.random() < 0.5) say(i, 'city');
+  });
+}
+
+// 직전 화면과 비교해 새로 일어난 일에만 효과를 낸다.
+function effects() {
+  const g = game;
+  const now = {
+    roll: g.rollCount,
+    log: g.log.length,
+    turn: g.phase === 'roll' && g.waitingFor() === ME && !spectate,
+    res: { ...g.players[ME].res },
+    over: g.phase === 'gameOver',
+  };
+  if (!seen) {
+    showDice(false);
+    seen = now;
+    return;
+  }
+  const rolled = now.roll !== seen.roll;
+  showDice(rolled);
+  const fresh = g.log.slice(seen.log);
+  const kinds = new Set(fresh.map(logKind));
+  if (now.over && !seen.over) {
+    sfx(g.winner === ME && !spectate ? 'win' : 'lose');
+    const ais = g.players.map((p, i) => (p.isAI ? i : -1)).filter((i) => i >= 0);
+    if (g.players[g.winner].isAI) say(g.winner, 'win');
+    else if (ais.length) say(ais[Math.floor(Math.random() * ais.length)], 'lose');
+  } else {
+    if (rolled) sfx('dice');
+    else if (kinds.has('score')) sfx('score');
+    else if (kinds.has('danger')) sfx('danger');
+    else if (kinds.has('build')) sfx('build');
+    else if (fresh.some((line) => line.includes('↔'))) sfx('trade');
+    else if (now.turn && !seen.turn) sfx('turn');
+    fresh.forEach(chatFor);
+  }
+  if (!spectate) {
+    const gains = RES.filter((r) => now.res[r] > seen.res[r]).map((r) => `${RES_ICON[r]} +${now.res[r] - seen.res[r]}`);
+    if (gains.length) popGain(gains.join('   '));
+  }
+  seen = now;
 }
 
 // ------------------------------------------------------------ 안내 메시지
@@ -1044,4 +1314,11 @@ function toast(msg) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+{
+  const q = new URLSearchParams(location.search);
+  const n = Number(q.get('players'));
+  if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0, q.get('variant') || 'base', q.get('level') || 'normal');
+  else renderStart();
 }

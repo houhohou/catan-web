@@ -3,6 +3,14 @@ import { RES, COSTS, PIPS } from './game.js';
 
 const RES_W = { brick: 1, lumber: 1, wool: 0.85, grain: 1.1, ore: 1.1 };
 
+// 난이도: 쉬움은 실수가 잦고, 어려움은 자원을 아끼고 선두를 견제한다.
+export const AI_LEVELS = {
+  easy: { setupNoise: 3, sloppy: 0.12, devPlay: 0.5, smart: false },
+  normal: { setupNoise: 0.4, sloppy: 0, devPlay: 1, smart: false },
+  hard: { setupNoise: 0, sloppy: 0, devPlay: 1, smart: true },
+};
+const levelOf = (game, p) => AI_LEVELS[game.players[p].level] || AI_LEVELS.normal;
+
 function producedSet(game, p) {
   const s = new Set();
   for (const v of game.ownVertices(p)) {
@@ -80,10 +88,16 @@ function roadScore(game, p, e) {
 }
 
 export function chooseGoal(game, p) {
-  if (game.legalSettlements(p).length) return { kind: 'settlement', cost: COSTS.settlement };
-  if (game.legalCities(p).length) return { kind: 'city', cost: COSTS.city };
-  if (game.devDeck.length) return { kind: 'dev', cost: COSTS.dev };
-  return { kind: 'none', cost: {} };
+  const options = [];
+  if (game.legalSettlements(p).length) options.push({ kind: 'settlement', cost: COSTS.settlement, bonus: 0.4 });
+  if (game.legalCities(p).length) options.push({ kind: 'city', cost: COSTS.city, bonus: 0.6 });
+  if (game.devDeck.length) options.push({ kind: 'dev', cost: COSTS.dev, bonus: 0 });
+  if (!options.length) return { kind: 'none', cost: {} };
+  if (!levelOf(game, p).smart) return options[0];
+  // 어려움: 지금 손패로 가장 빨리 지을 수 있는 것을 목표로 삼는다.
+  const hand = game.players[p].res;
+  const missing = (o) => RES.reduce((n, r) => n + Math.max(0, (o.cost[r] || 0) - hand[r]), 0);
+  return options.reduce((best, o) => (missing(o) - o.bonus < missing(best) - best.bonus ? o : best));
 }
 
 // 은행/항구 거래로 목표 자원을 맞출 수 있으면 첫 거래 [줄 것, 받을 것]을 돌려준다.
@@ -179,8 +193,9 @@ function opponentPips(game, p, r) {
 function tryPlayDev(game, p) {
   if (game.devPlayed) return false;
   const me = game.players[p];
+  if (game.rng() > levelOf(game, p).devPlay) return false;
   if (game.canPlayDev(p, 'knight')) {
-    if (robberOnMine(game, p) || (game.armyHolder !== p && me.knights + 1 >= 3) || game.rng() < 0.5) {
+    if (levelOf(game, p).smart || robberOnMine(game, p) || (game.armyHolder !== p && me.knights + 1 >= 3) || game.rng() < 0.5) {
       return game.playKnight(p).ok;
     }
   }
@@ -197,8 +212,14 @@ function tryPlayDev(game, p) {
     }
   }
   if (game.canPlayDev(p, 'monopoly')) {
-    const r = argmax(RES, (x) => opponentPips(game, p, x) * RES_W[x]);
-    if (game.playMonopoly(p, r).ok) return true;
+    if (levelOf(game, p).smart) {
+      const held = (x) => game.players.reduce((n, pl, i) => n + (i === p ? 0 : pl.res[x]), 0);
+      const r = argmax(RES, held);
+      if (held(r) >= 3 && game.playMonopoly(p, r).ok) return true;
+    } else {
+      const r = argmax(RES, (x) => opponentPips(game, p, x) * RES_W[x]);
+      if (game.playMonopoly(p, r).ok) return true;
+    }
   }
   return false;
 }
@@ -208,6 +229,8 @@ function mainStep(game, p) {
   game.actionCount++;
   if (game.actionCount > 40) return game.endTurn(p).ok;
   const attempt = (res) => (res.ok ? true : game.endTurn(p).ok);
+  const level = levelOf(game, p);
+  if (level.sloppy && game.rng() < level.sloppy) return game.endTurn(p).ok;
 
   if (tryPlayDev(game, p)) return true;
 
@@ -225,10 +248,24 @@ function mainStep(game, p) {
 
   const goal = chooseGoal(game, p);
   if (tryHumanTrade(game, p, goal.cost)) return true;
-  const plan = planTrade(game, p, goal.cost) || unloadTrade(game, p);
+  let plan = planTrade(game, p, goal.cost);
+  if (!plan && level.smart) {
+    // 어려움: 첫 목표가 막히면 은행 거래로 당장 완성되는 다른 건설을 찾는다.
+    for (const cost of [COSTS.city, COSTS.settlement, COSTS.dev]) {
+      if (cost === goal.cost) continue;
+      if (cost === COSTS.city && !game.legalCities(p).length) continue;
+      if (cost === COSTS.settlement && !game.legalSettlements(p).length) continue;
+      if (cost === COSTS.dev && !game.devDeck.length) continue;
+      plan = planTrade(game, p, cost);
+      if (plan) break;
+    }
+  }
+  plan = plan || unloadTrade(game, p);
   if (plan) return attempt(game.bankTrade(p, plan[0], plan[1]));
 
-  if (game.devDeck.length && game.can(p, COSTS.dev)) return attempt(game.buyDev(p));
+  if (game.devDeck.length && game.can(p, COSTS.dev)) {
+    return attempt(game.buyDev(p));
+  }
 
   const routes = [];
   if (game.can(p, COSTS.road) && me.pieces.road > 0) {
@@ -260,6 +297,7 @@ function aiDiscard(game, p) {
 }
 
 function aiRobber(game, p) {
+  const smart = levelOf(game, p).smart;
   const hexes = game.board.hexes.filter((h) => h.id !== game.robber && h.terrain !== 'sea');
   const score = (h) => {
     let s = 0;
@@ -268,7 +306,7 @@ function aiRobber(game, p) {
       if (!b) continue;
       const val = (h.num ? PIPS[h.num] : 0) * (b.type === 'city' ? 2 : 1);
       if (b.owner === p) s -= val * 2;
-      else s += val * (1 + game.publicVP(b.owner) / 10) + (game.cards(b.owner) > 0 ? 1 : 0);
+      else s += val * (1 + game.publicVP(b.owner) / (smart ? 3 : 10)) + (game.cards(b.owner) > 0 ? 1 : 0);
     }
     return s + game.rng() * 0.2;
   };
@@ -301,7 +339,7 @@ export function aiStep(game) {
   switch (game.phase) {
     case 'setupSettlement': {
       const spots = game.legalSetupVertices();
-      return game.placeSetupSettlement(p, argmax(spots, (v) => vertexValue(game, v, p) + game.rng() * 0.4)).ok;
+      return game.placeSetupSettlement(p, argmax(spots, (v) => vertexValue(game, v, p) + game.rng() * levelOf(game, p).setupNoise)).ok;
     }
     case 'setupRoad': {
       if (game.variant === 'seafarers') {
