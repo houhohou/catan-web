@@ -27,7 +27,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: repo:houhohou/catan-web:ref:refs/heads/main
+                token.actions.githubusercontent.com:sub: repo:houhohou@110747183/catan-web@1489073823:ref:refs/heads/main
       Policies:
         - PolicyName: deploy-only-catan-instance
           PolicyDocument:
@@ -51,4 +51,4 @@ Outputs:
   DeployRoleArn:
     Value: !GetAtt GitHubDeployRole.Arn
   GitHubSubject:
-    Value: repo:houhohou/catan-web:ref:refs/heads/main
+    Value: repo:houhohou@110747183/catan-web@1489073823:ref:refs/heads/main
