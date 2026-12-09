@@ -43,6 +43,37 @@ t('AI 거래는 사람의 응답 전까지 자원을 바꾸지 않는다', () =>
   assert.deepEqual(g.invariants(), []);
 });
 
+t('사람의 역제안은 AI 응답 뒤에만 거래를 실행한다', () => {
+  const accepted = new Game({ numPlayers: 3, rng: mulberry32(30), humans: [0] });
+  accepted.current = 1;
+  accepted.phase = 'main';
+  give(accepted, 1, { lumber: 2, wool: 1 });
+  give(accepted, 0, { ore: 2 });
+  assert.ok(accepted.proposeTrade(1, 0, { lumber: 1 }, { ore: 1 }).ok);
+  const before = accepted.cards(0);
+  assert.ok(accepted.respondCounterTrade(0, { ore: 2 }, { lumber: 1, wool: 1 }, true).ok);
+  assert.equal(accepted.phase, 'main');
+  assert.equal(accepted.players[0].res.ore, 0);
+  assert.equal(accepted.players[0].res.lumber, 1);
+  assert.equal(accepted.players[0].res.wool, 1);
+  assert.equal(accepted.cards(0), before);
+  assert.deepEqual(accepted.invariants(), []);
+
+  const rejected = new Game({ numPlayers: 3, rng: mulberry32(31), humans: [0] });
+  rejected.current = 1;
+  rejected.phase = 'main';
+  give(rejected, 1, { lumber: 1 });
+  give(rejected, 0, { ore: 1 });
+  assert.ok(rejected.proposeTrade(1, 0, { lumber: 1 }, { ore: 1 }).ok);
+  const aiBefore = { ...rejected.players[1].res };
+  const meBefore = { ...rejected.players[0].res };
+  assert.ok(rejected.respondCounterTrade(0, { ore: 1 }, { lumber: 1 }, false).ok);
+  assert.deepEqual(rejected.players[1].res, aiBefore);
+  assert.deepEqual(rejected.players[0].res, meBefore);
+  assert.equal(rejected.phase, 'main');
+  assert.deepEqual(rejected.invariants(), []);
+});
+
 t('공식 바다 보드는 인원별 타일 수와 구성을 지킨다', () => {
   const b3 = buildSeaBoard(mulberry32(4), 3);
   assert.equal(b3.hexes.length, 35);

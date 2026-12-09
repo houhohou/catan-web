@@ -673,15 +673,33 @@ export class Game {
   respondTrade(q, accept) {
     const offer = this.pendingTrade;
     if (this.phase !== 'tradeResponse' || !offer || offer.to !== q) return fail('응답할 거래 제안이 없습니다.');
+    if (accept) {
+      const check = this.validateTrade(offer.from, offer.to, offer.give, offer.get);
+      if (!check.ok) return check;
+    }
     this.pendingTrade = null;
     this.phase = 'main';
     if (!accept) {
       this.say(`${this.name(q)}이(가) ${this.name(offer.from)}의 거래를 거절했습니다.`);
       return ok();
     }
-    const result = this.playerTrade(offer.from, offer.to, offer.give, offer.get);
-    if (!result.ok) this.say(`거래가 취소됐습니다: ${result.error}`);
-    return result;
+    return this.exchangeTrade(offer.from, offer.to, offer.give, offer.get);
+  }
+  respondCounterTrade(q, give, get, accept) {
+    const offer = this.pendingTrade;
+    if (this.phase !== 'tradeResponse' || !offer || offer.to !== q) return fail('역제안할 거래가 없습니다.');
+    if (accept) {
+      const check = this.validateTrade(q, offer.from, give, get);
+      if (!check.ok) return check;
+    }
+    this.pendingTrade = null;
+    this.phase = 'main';
+    if (!accept) {
+      this.say(`${this.name(offer.from)}이(가) ${this.name(q)}의 역제안을 거절했습니다.`);
+      return ok();
+    }
+    this.say(`${this.name(offer.from)}이(가) ${this.name(q)}의 역제안을 승낙했습니다.`);
+    return this.exchangeTrade(q, offer.from, give, get);
   }
   validateTrade(p, q, give, get) {
     let g = 0;
@@ -698,11 +716,7 @@ export class Game {
     if (!g || !t) return fail('줄 것과 받을 것을 모두 정하세요.');
     return ok();
   }
-  playerTrade(p, q, give, get) {
-    if (this.phase !== 'main' || this.current !== p) return fail('지금은 거래할 수 없습니다.');
-    if (p === q || !this.players[q]) return fail('거래 상대가 올바르지 않습니다.');
-    const check = this.validateTrade(p, q, give, get);
-    if (!check.ok) return check;
+  exchangeTrade(p, q, give, get) {
     for (const r of RES) {
       const a = give[r] || 0;
       const b = get[r] || 0;
@@ -711,6 +725,13 @@ export class Game {
     }
     this.say(`🤝 ${this.name(p)} ↔ ${this.name(q)}: ${fmtHand(give)} ⇄ ${fmtHand(get)}`);
     return ok();
+  }
+  playerTrade(p, q, give, get) {
+    if (this.phase !== 'main' || this.current !== p) return fail('지금은 거래할 수 없습니다.');
+    if (p === q || !this.players[q]) return fail('거래 상대가 올바르지 않습니다.');
+    const check = this.validateTrade(p, q, give, get);
+    if (!check.ok) return check;
+    return this.exchangeTrade(p, q, give, get);
   }
 
   endTurn(p) {

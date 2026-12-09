@@ -546,10 +546,41 @@ function openAITrade() {
           if (!r.ok) toast(r.error);
           finish(close);
         } }, '승낙'),
+        h('button', { onclick: () => { close(); openCounterTrade(offer); } }, '역제안'),
         h('button', { onclick: () => { game.respondTrade(ME, false); finish(close); } }, '거절'),
       ),
     ),
   false);
+}
+
+function openCounterTrade(offer) {
+  const give = Object.fromEntries(RES.map((r) => [r, offer.get[r] || 0]));
+  const get = Object.fromEntries(RES.map((r) => [r, offer.give[r] || 0]));
+  openModal('counter-trade', `${game.name(offer.from)}에게 역제안`, (close, redraw) => {
+    const myHand = game.players[ME].res;
+    const aiHand = game.players[offer.from].res;
+    const sum = (cards) => RES.reduce((total, r) => total + cards[r], 0);
+    return h(
+      'div',
+      {},
+      h('p', { class: 'sub' }, '수량을 바꿔 AI에게 새 조건을 제안합니다.'),
+      h('div', {}, '내가 줄 것'),
+      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]}`, give[r], myHand[r], (value) => { give[r] = value; redraw(); })),
+      h('div', { style: 'margin-top:8px' }, '내가 받을 것'),
+      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]}`, get[r], aiHand[r], (value) => { get[r] = value; redraw(); })),
+      h('div', { class: 'row', style: 'margin-top:12px' },
+        h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
+          const accepted = aiEvaluateTrade(game, offer.from, ME, give, get);
+          const result = game.respondCounterTrade(ME, give, get, accepted);
+          if (!result.ok) return toast(result.error);
+          toast(accepted ? `${game.name(offer.from)}이(가) 역제안을 승낙했습니다.` : `${game.name(offer.from)}이(가) 역제안을 거절했습니다.`);
+          finish(close);
+        } }, '역제안 보내기'),
+        h('button', { onclick: () => { close(); openAITrade(); } }, '원래 제안'),
+        h('button', { onclick: () => { game.respondTrade(ME, false); finish(close); } }, '거래 종료'),
+      ),
+    );
+  }, false);
 }
 
 function openDevHelp(selected = null) {
