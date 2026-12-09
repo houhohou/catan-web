@@ -6,14 +6,14 @@ const ME = 0;
 const S = 62; // 타일 크기(px)
 const SVGNS = 'http://www.w3.org/2000/svg';
 const TERRAIN = {
-  lumber: { color: '#2f7d3a', icon: '🌲' },
-  wool: { color: '#98c95a', icon: '🐑' },
-  grain: { color: '#e9c43a', icon: '🌾' },
-  brick: { color: '#b95a3a', icon: '🧱' },
-  ore: { color: '#7d8c99', icon: '⛰️' },
-  desert: { color: '#e3d29c', icon: '🏜️' },
-  sea: { color: '#287fa8', icon: '≈' },
-  gold: { color: '#d9a92e', icon: '✨' },
+  lumber: { color: '#2f7d3a', light: '#65a85d', dark: '#174c27', icon: '🌲' },
+  wool: { color: '#98c95a', light: '#c7e58c', dark: '#5f9234', icon: '🐑' },
+  grain: { color: '#e9c43a', light: '#ffe57a', dark: '#b18716', icon: '🌾' },
+  brick: { color: '#b95a3a', light: '#dd8a61', dark: '#78331f', icon: '🧱' },
+  ore: { color: '#7d8c99', light: '#b4c0c9', dark: '#46515c', icon: '⛰️' },
+  desert: { color: '#e3d29c', light: '#fff0bd', dark: '#a9925a', icon: '🏜️' },
+  sea: { color: '#287fa8', light: '#55b5d4', dark: '#10516f', icon: '≈' },
+  gold: { color: '#d9a92e', light: '#ffe277', dark: '#936612', icon: '✨' },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -33,6 +33,59 @@ function make(ns, tag, attrs, kids) {
 }
 const h = (tag, attrs, ...kids) => make(false, tag, attrs, kids);
 const s = (tag, attrs, ...kids) => make(true, tag, attrs, kids);
+
+const PLAYER_TONES = [
+  ['#75c5ff', '#1e88e5', '#0b4f91'],
+  ['#ff8a80', '#e53935', '#8e1717'],
+  ['#ffd180', '#fb8c00', '#9a4d00'],
+  ['#ffffff', '#e0e0e0', '#8d99a1'],
+];
+
+function addBoardDefs(svg) {
+  const defs = s('defs', {});
+  for (const [name, terrain] of Object.entries(TERRAIN)) {
+    defs.append(s('linearGradient', { id: `terrain-${name}`, x1: '0%', y1: '0%', x2: '0%', y2: '100%' },
+      s('stop', { offset: '0%', 'stop-color': terrain.light }),
+      s('stop', { offset: '48%', 'stop-color': terrain.color }),
+      s('stop', { offset: '100%', 'stop-color': terrain.dark }),
+    ));
+  }
+  PLAYER_TONES.forEach((tones, i) => {
+    defs.append(s('linearGradient', { id: `player-${i}`, x1: '0%', y1: '0%', x2: '0%', y2: '100%' },
+      s('stop', { offset: '0%', 'stop-color': tones[0] }),
+      s('stop', { offset: '48%', 'stop-color': tones[1] }),
+      s('stop', { offset: '100%', 'stop-color': tones[2] }),
+    ));
+  });
+  defs.append(
+    s('radialGradient', { id: 'number-face', cx: '35%', cy: '25%', r: '72%' },
+      s('stop', { offset: '0%', 'stop-color': '#fffdf2' }),
+      s('stop', { offset: '72%', 'stop-color': '#f3e5bd' }),
+      s('stop', { offset: '100%', 'stop-color': '#c9ad72' }),
+    ),
+    s('linearGradient', { id: 'port-face', x1: '0%', y1: '0%', x2: '0%', y2: '100%' },
+      s('stop', { offset: '0%', 'stop-color': '#fffdf1' }),
+      s('stop', { offset: '100%', 'stop-color': '#d6b971' }),
+    ),
+    s('pattern', { id: 'sea-waves', width: 28, height: 16, patternUnits: 'userSpaceOnUse' },
+      s('path', { d: 'M-7 11 Q0 5 7 11 T21 11 T35 11', fill: 'none', stroke: '#b9efff', 'stroke-width': 1.4, opacity: 0.28 }),
+    ),
+    s('filter', { id: 'token-shadow', x: '-40%', y: '-40%', width: '180%', height: '190%' },
+      s('feDropShadow', { dx: 0, dy: 3, stdDeviation: 2, 'flood-color': '#001018', 'flood-opacity': 0.55 }),
+    ),
+    s('filter', { id: 'piece-shadow', x: '-50%', y: '-60%', width: '210%', height: '230%' },
+      s('feDropShadow', { dx: 0, dy: 4, stdDeviation: 2.3, 'flood-color': '#001018', 'flood-opacity': 0.7 }),
+    ),
+    s('filter', { id: 'icon-shadow', x: '-40%', y: '-40%', width: '180%', height: '190%' },
+      s('feDropShadow', { dx: 0, dy: 2, stdDeviation: 1, 'flood-color': '#001018', 'flood-opacity': 0.55 }),
+    ),
+  );
+  svg.append(defs);
+}
+
+function insetPoints(points, cx, cy, factor) {
+  return points.map(([x, y]) => `${cx + (x - cx) * factor},${cy + (y - cy) * factor}`).join(' ');
+}
 
 let game = null;
 let mode = null; // 'road' | 'settlement' | 'city' (내 차례에 짓기 위해 고른 것)
@@ -154,6 +207,7 @@ function hotspots() {
 function renderBoard() {
   const svg = $('#board');
   svg.replaceChildren();
+  addBoardDefs(svg);
   const B = game.board;
   const hot = hotspots();
   if (game.variant === 'seafarers') {
@@ -181,9 +235,13 @@ function renderBoard() {
     const [ax, ay] = P(B.vertices[port.a]);
     const [bx, by] = P(B.vertices[port.b]);
     svg.append(
-      s('line', { x1: ax, y1: ay, x2: lx, y2: ly, stroke: '#e8d9a8', 'stroke-width': 3 }),
-      s('line', { x1: bx, y1: by, x2: lx, y2: ly, stroke: '#e8d9a8', 'stroke-width': 3 }),
-      s('circle', { cx: lx, cy: ly, r: 17, fill: '#fff4cf', stroke: '#5a4a2a', 'stroke-width': 2 }),
+      s('line', { x1: ax, y1: ay + 3, x2: lx, y2: ly + 3, stroke: '#4b3519', 'stroke-width': 5, opacity: 0.65 }),
+      s('line', { x1: bx, y1: by + 3, x2: lx, y2: ly + 3, stroke: '#4b3519', 'stroke-width': 5, opacity: 0.65 }),
+      s('line', { x1: ax, y1: ay, x2: lx, y2: ly, stroke: '#f4e4b0', 'stroke-width': 3 }),
+      s('line', { x1: bx, y1: by, x2: lx, y2: ly, stroke: '#f4e4b0', 'stroke-width': 3 }),
+      s('circle', { cx: lx, cy: ly + 4, r: 18, fill: '#2b1b0d', opacity: 0.48 }),
+      s('circle', { cx: lx, cy: ly, r: 17, fill: 'url(#port-face)', stroke: '#5a3a18', 'stroke-width': 2, filter: 'url(#token-shadow)' }),
+      s('ellipse', { cx: lx - 4, cy: ly - 7, rx: 8, ry: 4, fill: '#fff', opacity: 0.34 }),
     );
     if (port.type === 'any') {
       svg.append(s('text', { x: lx, y: ly + 4, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#333' }, '3:1'));
@@ -198,20 +256,30 @@ function renderBoard() {
   // 타일
   for (const hex of B.hexes) {
     const t = TERRAIN[hex.terrain];
-    const pts = hex.vertices.map((k) => P(B.vertices[k]).join(',')).join(' ');
+    const corners = hex.vertices.map((key) => P(B.vertices[key]));
+    const pts = corners.map(([x, y]) => `${x},${y}`).join(' ');
     const cx = hex.x * S;
     const cy = hex.y * S;
-    svg.append(s('polygon', { points: pts, fill: t.color, stroke: '#f3ead0', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+    const inner = insetPoints(corners, cx, cy, 0.93);
+    svg.append(
+      s('polygon', { points: pts, transform: 'translate(0 6)', fill: '#001823', opacity: 0.58, 'stroke-linejoin': 'round' }),
+      s('polygon', { points: pts, fill: `url(#terrain-${hex.terrain})`, stroke: '#eadfbe', 'stroke-width': 2.6, 'stroke-linejoin': 'round', class: 'board-tile' }),
+    );
+    if (hex.terrain === 'sea') svg.append(s('polygon', { points: inner, fill: 'url(#sea-waves)', opacity: 0.9, 'pointer-events': 'none' }));
+    svg.append(s('polygon', { points: inner, fill: 'none', stroke: '#fff', 'stroke-width': 1.25, opacity: 0.24, 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
     if (hex.num) {
       const red = hex.num === 6 || hex.num === 8;
       svg.append(
-        s('text', { x: cx, y: cy - 22, 'text-anchor': 'middle', 'font-size': 18 }, t.icon),
-        s('circle', { cx, cy: cy + 4, r: 17, fill: '#f6edd1', stroke: '#4a3d1c', 'stroke-width': 1.5 }),
-        s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: red ? '#c62828' : '#222' }, hex.num),
-        s('text', { x: cx, y: cy + 17, 'text-anchor': 'middle', 'font-size': 7, fill: red ? '#c62828' : '#222' }, '•'.repeat(PIPS[hex.num])),
+        s('text', { x: cx, y: cy - 22, 'text-anchor': 'middle', 'font-size': 19, filter: 'url(#icon-shadow)' }, t.icon),
+        s('g', { filter: 'url(#token-shadow)' },
+          s('circle', { cx, cy: cy + 4, r: 18, fill: 'url(#number-face)', stroke: '#4a3215', 'stroke-width': 2 }),
+          s('ellipse', { cx: cx - 5, cy: cy - 5, rx: 7, ry: 4, fill: '#fff', opacity: 0.38 }),
+          s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, fill: red ? '#c62828' : '#19130a' }, hex.num),
+          s('text', { x: cx, y: cy + 18, 'text-anchor': 'middle', 'font-size': 7, 'font-weight': 700, fill: red ? '#c62828' : '#3b2d17' }, '•'.repeat(PIPS[hex.num])),
+        ),
       );
     } else if (hex.terrain !== 'sea') {
-      svg.append(s('text', { x: cx, y: cy + 8, 'text-anchor': 'middle', 'font-size': 26 }, t.icon));
+      svg.append(s('text', { x: cx, y: cy + 8, 'text-anchor': 'middle', 'font-size': 28, filter: 'url(#icon-shadow)' }, t.icon));
     }
   }
 
@@ -220,10 +288,11 @@ function renderBoard() {
     const hex = B.hexes[game.robber];
     const rx = hex.x * S - 25;
     const ry = hex.y * S + 20;
-    svg.append(
-      s('circle', { cx: rx, cy: ry, r: 12, fill: '#111', stroke: '#fff', 'stroke-width': 2 }),
-      s('text', { x: rx, y: ry + 5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#fff' }, '도'),
-    );
+    svg.append(s('g', { filter: 'url(#piece-shadow)' },
+      s('circle', { cx: rx, cy: ry, r: 13, fill: 'url(#player-3)', stroke: '#050505', 'stroke-width': 2.5 }),
+      s('ellipse', { cx: rx - 4, cy: ry - 5, rx: 5, ry: 3, fill: '#fff', opacity: 0.32 }),
+      s('text', { x: rx, y: ry + 5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#111' }, '도'),
+    ));
   }
 
   // 해적
@@ -231,10 +300,11 @@ function renderBoard() {
     const hex = B.hexes[game.pirate];
     const px = hex.x * S;
     const py = hex.y * S;
-    svg.append(
-      s('circle', { cx: px, cy: py, r: 14, fill: '#263238', stroke: '#ffca28', 'stroke-width': 2 }),
-      s('text', { x: px, y: py + 6, 'text-anchor': 'middle', 'font-size': 16 }, '☠️'),
-    );
+    svg.append(s('g', { filter: 'url(#piece-shadow)' },
+      s('circle', { cx: px, cy: py, r: 15, fill: '#263238', stroke: '#ffca28', 'stroke-width': 2.5 }),
+      s('ellipse', { cx: px - 5, cy: py - 6, rx: 6, ry: 3, fill: '#fff', opacity: 0.2 }),
+      s('text', { x: px, y: py + 6, 'text-anchor': 'middle', 'font-size': 17 }, '☠️'),
+    ));
   }
 
   // 도로
@@ -247,8 +317,10 @@ function renderBoard() {
     const x2 = ax + (bx - ax) * 0.88;
     const y2 = ay + (by - ay) * 0.88;
     svg.append(
-      s('line', { x1, y1, x2, y2, stroke: '#000', 'stroke-width': 11, 'stroke-linecap': 'round' }),
-      s('line', { x1, y1, x2, y2, stroke: game.players[owner].color, 'stroke-width': 7, 'stroke-linecap': 'round' }),
+      s('line', { x1, y1: y1 + 4, x2, y2: y2 + 4, stroke: '#001018', 'stroke-width': 13, 'stroke-linecap': 'round', opacity: 0.7 }),
+      s('line', { x1, y1, x2, y2, stroke: '#101010', 'stroke-width': 11, 'stroke-linecap': 'round' }),
+      s('line', { x1, y1, x2, y2, stroke: `url(#player-${owner})`, 'stroke-width': 7.5, 'stroke-linecap': 'round' }),
+      s('line', { x1, y1: y1 - 1.4, x2, y2: y2 - 1.4, stroke: '#fff', 'stroke-width': 1.5, 'stroke-linecap': 'round', opacity: 0.38 }),
     );
   }
 
@@ -262,8 +334,10 @@ function renderBoard() {
     const x2 = ax + (bx - ax) * 0.8;
     const y2 = ay + (by - ay) * 0.8;
     svg.append(
-      s('line', { x1, y1, x2, y2, stroke: '#00151f', 'stroke-width': 13, 'stroke-linecap': 'round' }),
-      s('line', { x1, y1, x2, y2, stroke: game.players[owner].color, 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-dasharray': '13 5' }),
+      s('line', { x1, y1: y1 + 4, x2, y2: y2 + 4, stroke: '#001018', 'stroke-width': 15, 'stroke-linecap': 'round', opacity: 0.72 }),
+      s('line', { x1, y1, x2, y2, stroke: '#06161d', 'stroke-width': 13, 'stroke-linecap': 'round' }),
+      s('line', { x1, y1, x2, y2, stroke: `url(#player-${owner})`, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': '14 5' }),
+      s('line', { x1, y1: y1 - 1.4, x2, y2: y2 - 1.4, stroke: '#fff', 'stroke-width': 1.4, 'stroke-linecap': 'round', 'stroke-dasharray': '14 5', opacity: 0.34 }),
     );
   }
 
@@ -274,10 +348,36 @@ function renderBoard() {
     svg.append(
       s('polygon', {
         points: pts,
+        transform: `translate(${x},${y + 5})`,
+        fill: '#001018',
+        opacity: 0.65,
+        'stroke-linejoin': 'round',
+      }),
+      s('polygon', {
+        points: pts,
+        transform: `translate(${x},${y + 3})`,
+        fill: PLAYER_TONES[b.owner][2],
+        stroke: '#101010',
+        'stroke-width': 2,
+        'stroke-linejoin': 'round',
+      }),
+      s('polygon', {
+        points: pts,
         transform: `translate(${x},${y})`,
-        fill: game.players[b.owner].color,
-        stroke: '#000',
-        'stroke-width': 1.8,
+        fill: `url(#player-${b.owner})`,
+        stroke: '#0a0a0a',
+        'stroke-width': 2,
+        'stroke-linejoin': 'round',
+        filter: 'url(#piece-shadow)',
+      }),
+      s('polyline', {
+        points: b.type === 'city' ? '-11,-2 -4,-2 -4,-10 4,-16 11,-10' : '-7,-1 0,-10 7,-1',
+        transform: `translate(${x},${y})`,
+        fill: 'none',
+        stroke: '#fff',
+        'stroke-width': 1.4,
+        opacity: 0.5,
+        'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       }),
     );
