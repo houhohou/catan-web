@@ -10,8 +10,16 @@ export const DEV_KO = {
   yearOfPlenty: '풍년',
   monopoly: '독점',
 };
+export const DEV_HELP = {
+  knight: '도둑을 옮기고 인접한 상대에게서 자원 1장을 가져옵니다. 기사 3장부터 최대 기사단 승점 2점을 노릴 수 있습니다.',
+  roadBuilding: '자원을 내지 않고 도로 2개를 놓습니다. 바다 확장에서는 도로나 배를 합쳐 2개 놓습니다.',
+  yearOfPlenty: '은행에서 원하는 자원 2장을 가져옵니다. 서로 다른 자원도 고를 수 있습니다.',
+  monopoly: '자원 한 종류를 고릅니다. 다른 모든 플레이어가 가진 그 자원을 전부 가져옵니다.',
+  victory: '공개하지 않는 승점 1점입니다. 손에 있는 동안 점수에 자동으로 더해집니다.',
+};
 export const COSTS = {
   road: { brick: 1, lumber: 1 },
+  ship: { lumber: 1, wool: 1 },
   settlement: { brick: 1, lumber: 1, wool: 1, grain: 1 },
   city: { grain: 2, ore: 3 },
   dev: { wool: 1, grain: 1, ore: 1 },
@@ -204,6 +212,9 @@ export class Game {
     this.armyHolder = -1;
     this.winner = -1;
     this.actionCount = 0;
+    this.pendingTrade = null;
+    this.variant = 'base';
+    this.targetVP = 10;
     this.log = [];
     this.say(`게임 시작! ${this.name(this.current)}부터 마을을 놓습니다.`);
   }
@@ -225,6 +236,7 @@ export class Game {
   waitingFor() {
     if (this.phase === 'gameOver') return -1;
     if (this.phase === 'discard') return Math.min(...Object.keys(this.pendingDiscard).map(Number));
+    if (this.phase === 'tradeResponse') return this.pendingTrade?.to ?? -1;
     return this.current;
   }
   ownVertices(p, type) {
@@ -244,7 +256,7 @@ export class Game {
   checkWin() {
     if (this.phase === 'gameOver') return;
     const p = this.current;
-    if (this.totalVP(p) >= 10) {
+    if (this.totalVP(p) >= this.targetVP) {
       this.phase = 'gameOver';
       this.winner = p;
       this.say(`🏆 ${this.name(p)} 승리! (승점 ${this.totalVP(p)})`);
@@ -638,21 +650,54 @@ export class Game {
     this.say(`${this.name(p)}: ${RES_ICON[give]}${ratio} → ${RES_ICON[get]}1 (은행 ${ratio}:1)`);
     return ok();
   }
-  playerTrade(p, q, give, get) {
-    if (this.phase !== 'main' || this.current !== p) return fail('지금은 거래할 수 없습니다.');
+  proposeTrade(p, q, give, get) {
+    if (this.phase !== 'main' || this.current !== p) return fail('지금은 거래를 제안할 수 없습니다.');
     if (p === q || !this.players[q]) return fail('거래 상대가 올바르지 않습니다.');
+    const check = this.validateTrade(p, q, give, get);
+    if (!check.ok) return check;
+    this.pendingTrade = {
+      from: p,
+      to: q,
+      give: Object.fromEntries(RES.map((r) => [r, give[r] || 0])),
+      get: Object.fromEntries(RES.map((r) => [r, get[r] || 0])),
+    };
+    this.phase = 'tradeResponse';
+    this.say(`🤝 ${this.name(p)}이(가) ${this.name(q)}에게 거래를 제안했습니다.`);
+    return ok();
+  }
+  respondTrade(q, accept) {
+    const offer = this.pendingTrade;
+    if (this.phase !== 'tradeResponse' || !offer || offer.to !== q) return fail('응답할 거래 제안이 없습니다.');
+    this.pendingTrade = null;
+    this.phase = 'main';
+    if (!accept) {
+      this.say(`${this.name(q)}이(가) ${this.name(offer.from)}의 거래를 거절했습니다.`);
+      return ok();
+    }
+    const result = this.playerTrade(offer.from, offer.to, offer.give, offer.get);
+    if (!result.ok) this.say(`거래가 취소됐습니다: ${result.error}`);
+    return result;
+  }
+  validateTrade(p, q, give, get) {
     let g = 0;
     let t = 0;
     for (const r of RES) {
       const a = give[r] || 0;
       const b = get[r] || 0;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return fail('수량이 올바르지 않습니다.');
-      if (this.players[p].res[r] < a) return fail('내 자원이 모자랍니다.');
-      if (this.players[q].res[r] < b) return fail('상대 자원이 모자랍니다.');
+      if (this.players[p].res[r] < a) return fail(`${this.name(p)}의 자원이 모자랍니다.`);
+      if (this.players[q].res[r] < b) return fail(`${this.name(q)}의 자원이 모자랍니다.`);
       g += a;
       t += b;
     }
     if (!g || !t) return fail('줄 것과 받을 것을 모두 정하세요.');
+    return ok();
+  }
+  playerTrade(p, q, give, get) {
+    if (this.phase !== 'main' || this.current !== p) return fail('지금은 거래할 수 없습니다.');
+    if (p === q || !this.players[q]) return fail('거래 상대가 올바르지 않습니다.');
+    const check = this.validateTrade(p, q, give, get);
+    if (!check.ok) return check;
     for (const r of RES) {
       const a = give[r] || 0;
       const b = get[r] || 0;

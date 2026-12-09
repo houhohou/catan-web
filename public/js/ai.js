@@ -21,6 +21,10 @@ export function vertexValue(game, v, p) {
   let s = 0;
   for (const hid of V.hexes) {
     const h = game.board.hexes[hid];
+    if (h.terrain === 'gold') {
+      s += PIPS[h.num] * 1.25 + 1.2;
+      continue;
+    }
     if (!h.res) continue;
     s += PIPS[h.num] * RES_W[h.res];
     if (!seen.has(h.res)) {
@@ -58,6 +62,17 @@ function roadScore(game, p, e) {
     } else {
       for (const u of game.board.vertices[w].nbrs) {
         if (game.vertexFree(u)) best = Math.max(best, vertexValue(game, u, p) * 0.6);
+      }
+    }
+  }
+  if (best < 2 && game.variant === 'seafarers') {
+    const targets = Object.keys(game.board.vertices).filter((v) => game.vertexHasLand(v) && game.vertexFree(v));
+    for (const w of [E.a, E.b]) {
+      const W = game.board.vertices[w];
+      for (const v of targets) {
+        const V = game.board.vertices[v];
+        const distance = Math.hypot(W.x - V.x, W.y - V.y);
+        best = Math.max(best, vertexValue(game, v, p) / (1 + distance * 0.45));
       }
     }
   }
@@ -129,6 +144,22 @@ function unloadTrade(game, p) {
   return m ? [s, m] : null;
 }
 
+function tryHumanTrade(game, p, cost) {
+  const human = game.players[0];
+  const me = game.players[p];
+  if (!human || human.isAI || p === 0 || me.offerTurn === game.turnNo) return false;
+  me.offerTurn = game.turnNo;
+  if (game.publicVP(0) >= 9 || game.rng() > 0.55) return false;
+
+  const wanted = RES.filter((r) => me.res[r] < (cost[r] || 0) && human.res[r] > 0);
+  const spare = RES.filter((r) => r !== wanted[0] && me.res[r] > (cost[r] || 0));
+  if (!wanted.length || !spare.length) return false;
+  spare.sort((a, b) => (me.res[b] - (cost[b] || 0)) - (me.res[a] - (cost[a] || 0)));
+  const give = { [spare[0]]: 1 };
+  const get = { [wanted[0]]: 1 };
+  return game.proposeTrade(p, 0, give, get).ok;
+}
+
 function robberOnMine(game, p) {
   return game.board.hexes[game.robber].vertices.some((v) => game.buildings[v]?.owner === p);
 }
@@ -193,17 +224,23 @@ function mainStep(game, p) {
   }
 
   const goal = chooseGoal(game, p);
+  if (tryHumanTrade(game, p, goal.cost)) return true;
   const plan = planTrade(game, p, goal.cost) || unloadTrade(game, p);
   if (plan) return attempt(game.bankTrade(p, plan[0], plan[1]));
 
   if (game.devDeck.length && game.can(p, COSTS.dev)) return attempt(game.buyDev(p));
 
-  if (game.can(p, COSTS.road) && me.pieces.road > 0 && goal.kind !== 'settlement') {
-    const edges = game.legalRoads(p);
-    if (edges.length) {
-      const scored = edges.map((e) => [e, roadScore(game, p, e)]);
-      const [e, s] = scored.reduce((a, b) => (b[1] > a[1] ? b : a));
-      if (s >= 2 || game.cards(p) > 7) return attempt(game.buildRoad(p, e));
+  const routes = [];
+  if (game.can(p, COSTS.road) && me.pieces.road > 0) {
+    for (const e of game.legalRoads(p)) routes.push({ kind: 'road', edge: e, score: roadScore(game, p, e) });
+  }
+  if (game.variant === 'seafarers' && game.can(p, COSTS.ship) && me.pieces.ship > 0) {
+    for (const e of game.legalShips(p)) routes.push({ kind: 'ship', edge: e, score: roadScore(game, p, e) + 0.35 });
+  }
+  if (routes.length && goal.kind !== 'settlement') {
+    const best = routes.reduce((a, b) => (b.score > a.score ? b : a));
+    if (best.score >= 1.4 || game.cards(p) > 7) {
+      return attempt(best.kind === 'ship' ? game.buildShip(p, best.edge) : game.buildRoad(p, best.edge));
     }
   }
 
@@ -223,7 +260,7 @@ function aiDiscard(game, p) {
 }
 
 function aiRobber(game, p) {
-  const hexes = game.board.hexes.filter((h) => h.id !== game.robber);
+  const hexes = game.board.hexes.filter((h) => h.id !== game.robber && h.terrain !== 'sea');
   const score = (h) => {
     let s = 0;
     for (const v of h.vertices) {
@@ -267,8 +304,22 @@ export function aiStep(game) {
       return game.placeSetupSettlement(p, argmax(spots, (v) => vertexValue(game, v, p) + game.rng() * 0.4)).ok;
     }
     case 'setupRoad': {
+      if (game.variant === 'seafarers') {
+        const routes = game.setupRoutes();
+        const best = argmax(routes, (x) => roadScore(game, p, x.edge) + (x.kind === 'ship' ? 0.4 : 0));
+        return game.placeSetupRoute(p, best.edge).ok;
+      }
       const edges = game.setupRoads();
       return game.placeSetupRoad(p, argmax(edges, (e) => roadScore(game, p, e))).ok;
+    }
+    case 'gold':
+      game.autoClaimGold(p, game.pendingGold[p]);
+      if (!Object.keys(game.pendingGold).length) game.phase = 'main';
+      return true;
+    case 'chooseThreat': {
+      const sea = game.board.hexes.filter((h) => h.terrain === 'sea' && h.id !== game.pirate);
+      const pirateScore = sea.reduce((best, h) => Math.max(best, game.pirateVictims(p, h.id).length), 0);
+      return game.chooseThreat(p, pirateScore > 0 ? 'pirate' : 'robber').ok;
     }
     case 'roll':
       if (game.canPlayDev(p, 'knight') && robberOnMine(game, p)) return game.playKnight(p).ok;
@@ -277,9 +328,20 @@ export function aiStep(game) {
       return aiDiscard(game, p);
     case 'moveRobber':
       return aiRobber(game, p);
+    case 'movePirate': {
+      const seas = game.board.hexes.filter((h) => h.terrain === 'sea' && h.id !== game.pirate);
+      const hex = argmax(seas, (h) => game.pirateVictims(p, h.id).reduce((s, q) => s + game.publicVP(q) + game.cards(q), 0) + game.rng());
+      const victims = game.pirateVictims(p, hex.id);
+      const victim = victims.length ? argmax(victims, (q) => game.publicVP(q) * 10 + game.cards(q)) : null;
+      return game.movePirate(p, hex.id, victim).ok;
+    }
     case 'roadBuilding': {
-      const edges = game.legalRoads(p);
-      return game.buildRoad(p, argmax(edges, (e) => roadScore(game, p, e))).ok;
+      const options = game.legalRoads(p).map((e) => ({ kind: 'road', e, score: roadScore(game, p, e) }));
+      if (game.variant === 'seafarers') {
+        options.push(...game.legalShips(p).map((e) => ({ kind: 'ship', e, score: roadScore(game, p, e) + 0.35 })));
+      }
+      const best = argmax(options, (x) => x.score);
+      return best.kind === 'ship' ? game.buildShip(p, best.e).ok : game.buildRoad(p, best.e).ok;
     }
     case 'main':
       return mainStep(game, p);

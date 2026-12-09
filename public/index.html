@@ -10,12 +10,26 @@
 <body>
   <section id="start">
     <h1>카탄</h1>
-    <p class="sub">오리지널 · 나 vs AI</p>
-    <div class="choices">
-      <button class="big" data-n="3">3인<br><small>나 + AI 2명</small></button>
-      <button class="big" data-n="4">4인<br><small>나 + AI 3명</small></button>
+    <p class="sub">오리지널 또는 바다 확장 · 나 vs AI</p>
+    <div class="variant-grid">
+      <section class="variant-card">
+        <h2>🏝️ 오리지널</h2>
+        <p>기본 섬에서 승점 10점을 먼저 만듭니다.</p>
+        <div class="choices">
+          <button class="big" data-n="3" data-variant="base">3인<br><small>나 + AI 2명</small></button>
+          <button class="big" data-n="4" data-variant="base">4인<br><small>나 + AI 3명</small></button>
+        </div>
+      </section>
+      <section class="variant-card sea-card">
+        <h2>⛵ 바다 확장</h2>
+        <p>새로운 해안을 향하여 · 승점 14점</p>
+        <div class="choices">
+          <button class="big" data-n="3" data-variant="seafarers">3인<br><small>나 + AI 2명</small></button>
+          <button class="big" data-n="4" data-variant="seafarers">4인<br><small>나 + AI 3명</small></button>
+        </div>
+      </section>
     </div>
-    <p class="hint">먼저 마을 2개와 도로 2개를 놓고, 승점 10점을 먼저 만들면 이깁니다.</p>
+    <p class="hint">마을과 길을 놓고 자원을 모으세요. 바다에서는 배로 새 섬을 찾습니다.</p>
   </section>
 
   <main id="game" hidden>

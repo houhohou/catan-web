@@ -1,4 +1,5 @@
-import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, mulberry32 } from './game.js';
+import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand } from './game.js';
+import { SeafarersGame } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
 
 const ME = 0;
@@ -11,6 +12,8 @@ const TERRAIN = {
   brick: { color: '#b95a3a', icon: '🧱' },
   ore: { color: '#7d8c99', icon: '⛰️' },
   desert: { color: '#e3d29c', icon: '🏜️' },
+  sea: { color: '#287fa8', icon: '≈' },
+  gold: { color: '#d9a92e', icon: '✨' },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -37,14 +40,17 @@ let aiTimer = null;
 let modalKind = null;
 let logShown = 0;
 let spectate = false;
+let selectedShip = null;
 
 // ------------------------------------------------------------ 시작
 
-function startGame(n, seed) {
+function startGame(n, seed, variant = 'base') {
   spectate = new URLSearchParams(location.search).has('spectate');
   const rng = seed ? mulberry32(seed) : Math.random;
-  game = new Game({ numPlayers: n, rng, humans: spectate ? [] : [ME] });
+  const GameType = variant === 'seafarers' ? SeafarersGame : Game;
+  game = new GameType({ numPlayers: n, rng, humans: spectate ? [] : [ME] });
   mode = null;
+  selectedShip = null;
   logShown = 0;
   closeModal();
   $('#start').hidden = true;
@@ -62,12 +68,12 @@ function showStart() {
 }
 
 for (const b of document.querySelectorAll('#start button[data-n]')) {
-  b.addEventListener('click', () => startGame(Number(b.dataset.n)));
+  b.addEventListener('click', () => startGame(Number(b.dataset.n), 0, b.dataset.variant || 'base'));
 }
 {
   const q = new URLSearchParams(location.search);
   const n = Number(q.get('players'));
-  if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0);
+  if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0, q.get('variant') || 'base');
 }
 
 // ------------------------------------------------------------ AI 진행
@@ -88,7 +94,10 @@ function pump() {
 function act(fn) {
   const r = fn();
   if (!r.ok) toast(r.error);
-  else mode = null;
+  else {
+    mode = null;
+    selectedShip = null;
+  }
   render();
   pump();
 }
@@ -102,6 +111,9 @@ function render() {
   renderSide();
   renderBanner();
   if (!spectate && game.phase === 'discard' && game.pendingDiscard[ME] !== undefined && !modalKind) openDiscard();
+  if (!spectate && game.phase === 'gold' && game.pendingGold?.[ME] !== undefined && !modalKind) openGoldChoice();
+  if (!spectate && game.phase === 'chooseThreat' && game.current === ME && !modalKind) openThreatChoice();
+  if (!spectate && game.phase === 'tradeResponse' && game.pendingTrade?.to === ME && !modalKind) openAITrade();
   if (game.phase === 'gameOver' && modalKind !== 'over') openGameOver();
 }
 
@@ -111,13 +123,26 @@ function hotspots() {
     case 'setupSettlement':
       return { v: game.legalSetupVertices(), onV: (v) => act(() => game.placeSetupSettlement(ME, v)) };
     case 'setupRoad':
+      if (game.variant === 'seafarers') return { routes: game.setupRoutes(), onRoute: (x) => act(() => game.placeSetupRoute(ME, x.edge)) };
       return { e: game.setupRoads(), onE: (e) => act(() => game.placeSetupRoad(ME, e)) };
     case 'moveRobber':
-      return { hx: game.board.hexes.filter((x) => x.id !== game.robber).map((x) => x.id), onH: onRobberHex };
+      return { hx: game.board.hexes.filter((x) => x.id !== game.robber && x.terrain !== 'sea').map((x) => x.id), onH: onRobberHex };
+    case 'movePirate':
+      return { hx: game.board.hexes.filter((x) => x.terrain === 'sea' && x.id !== game.pirate).map((x) => x.id), onH: onPirateHex };
     case 'roadBuilding':
+      if (game.variant === 'seafarers') {
+        const routes = [
+          ...game.legalRoads(ME).map((edge) => ({ edge, kind: 'road' })),
+          ...game.legalShips(ME).map((edge) => ({ edge, kind: 'ship' })),
+        ];
+        return { routes, onRoute: (x) => act(() => x.kind === 'ship' ? game.buildShip(ME, x.edge) : game.buildRoad(ME, x.edge)) };
+      }
       return { e: game.legalRoads(ME), onE: (e) => act(() => game.buildRoad(ME, e)) };
     case 'main':
       if (mode === 'road') return { e: game.legalRoads(ME), onE: (e) => act(() => game.buildRoad(ME, e)) };
+      if (mode === 'ship') return { routes: game.legalShips(ME).map((edge) => ({ edge, kind: 'ship' })), onRoute: (x) => act(() => game.buildShip(ME, x.edge)) };
+      if (mode === 'moveShipSource') return { routes: game.movableShips(ME).map((edge) => ({ edge, kind: 'move' })), onRoute: (x) => { selectedShip = x.edge; mode = 'moveShipTarget'; render(); } };
+      if (mode === 'moveShipTarget') return { routes: game.legalShipDestinations(ME, selectedShip).map((edge) => ({ edge, kind: 'ship' })), onRoute: (x) => act(() => game.moveShip(ME, selectedShip, x.edge)) };
       if (mode === 'settlement') return { v: game.legalSettlements(ME), onV: (v) => act(() => game.buildSettlement(ME, v)) };
       if (mode === 'city') return { v: game.legalCities(ME), onV: (v) => act(() => game.buildCity(ME, v)) };
       return {};
@@ -131,15 +156,19 @@ function renderBoard() {
   svg.replaceChildren();
   const B = game.board;
   const hot = hotspots();
+  svg.setAttribute('viewBox', game.variant === 'seafarers' ? '-520 -430 1040 860' : '-335 -300 670 600');
   const P = (v) => [v.x * S, v.y * S];
 
   // 항구
   for (const port of B.ports) {
     const mx = port.x * S;
     const my = port.y * S;
-    const len = Math.hypot(mx, my) || 1;
-    const lx = mx + (mx / len) * S * 0.62;
-    const ly = my + (my / len) * S * 0.62;
+    const center = B.mainCenter || { x: 0, y: 0 };
+    const dx = port.x - center.x;
+    const dy = port.y - center.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const lx = mx + (dx / len) * S * 0.62;
+    const ly = my + (dy / len) * S * 0.62;
     const [ax, ay] = P(B.vertices[port.a]);
     const [bx, by] = P(B.vertices[port.b]);
     svg.append(
@@ -172,7 +201,7 @@ function renderBoard() {
         s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: red ? '#c62828' : '#222' }, hex.num),
         s('text', { x: cx, y: cy + 17, 'text-anchor': 'middle', 'font-size': 7, fill: red ? '#c62828' : '#222' }, '•'.repeat(PIPS[hex.num])),
       );
-    } else {
+    } else if (hex.terrain !== 'sea') {
       svg.append(s('text', { x: cx, y: cy + 8, 'text-anchor': 'middle', 'font-size': 26 }, t.icon));
     }
   }
@@ -188,6 +217,17 @@ function renderBoard() {
     );
   }
 
+  // 해적
+  if (game.variant === 'seafarers') {
+    const hex = B.hexes[game.pirate];
+    const px = hex.x * S;
+    const py = hex.y * S;
+    svg.append(
+      s('circle', { cx: px, cy: py, r: 14, fill: '#263238', stroke: '#ffca28', 'stroke-width': 2 }),
+      s('text', { x: px, y: py + 6, 'text-anchor': 'middle', 'font-size': 16 }, '☠️'),
+    );
+  }
+
   // 도로
   for (const [ek, owner] of Object.entries(game.roads)) {
     const E = B.edges[ek];
@@ -200,6 +240,21 @@ function renderBoard() {
     svg.append(
       s('line', { x1, y1, x2, y2, stroke: '#000', 'stroke-width': 11, 'stroke-linecap': 'round' }),
       s('line', { x1, y1, x2, y2, stroke: game.players[owner].color, 'stroke-width': 7, 'stroke-linecap': 'round' }),
+    );
+  }
+
+  // 배
+  for (const [ek, owner] of Object.entries(game.ships || {})) {
+    const E = B.edges[ek];
+    const [ax, ay] = P(B.vertices[E.a]);
+    const [bx, by] = P(B.vertices[E.b]);
+    const x1 = ax + (bx - ax) * 0.2;
+    const y1 = ay + (by - ay) * 0.2;
+    const x2 = ax + (bx - ax) * 0.8;
+    const y2 = ay + (by - ay) * 0.8;
+    svg.append(
+      s('line', { x1, y1, x2, y2, stroke: '#00151f', 'stroke-width': 13, 'stroke-linecap': 'round' }),
+      s('line', { x1, y1, x2, y2, stroke: game.players[owner].color, 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-dasharray': '13 5' }),
     );
   }
 
@@ -224,6 +279,16 @@ function renderBoard() {
     const hex = B.hexes[hid];
     const pts = hex.vertices.map((k) => P(B.vertices[k]).join(',')).join(' ');
     svg.append(s('polygon', { points: pts, fill: 'rgba(255,235,59,0.28)', stroke: '#ffeb3b', 'stroke-width': 2, class: 'hot', onclick: () => hot.onH(hid) }));
+  }
+  for (const route of hot.routes || []) {
+    const E = B.edges[route.edge];
+    const [ax, ay] = P(B.vertices[E.a]);
+    const [bx, by] = P(B.vertices[E.b]);
+    const color = route.kind === 'road' ? '#ffb300' : route.kind === 'move' ? '#e040fb' : '#4dd0e1';
+    svg.append(
+      s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: color, 'stroke-width': 9, 'stroke-linecap': 'round', opacity: 0.85, 'pointer-events': 'none' }),
+      s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'transparent', 'stroke-width': 24, 'stroke-linecap': 'round', class: 'hot', onclick: () => hot.onRoute(route) }),
+    );
   }
   for (const ek of hot.e || []) {
     const E = B.edges[ek];
@@ -250,18 +315,29 @@ function bannerText() {
     case 'setupSettlement':
       return mine ? '📍 마을을 놓을 곳을 누르세요. (노란 점)' : `${who}이(가) 마을을 놓는 중…`;
     case 'setupRoad':
-      return mine ? '🛣️ 방금 놓은 마을에 이어지는 도로를 누르세요.' : `${who}이(가) 도로를 놓는 중…`;
+      return mine ? (g.variant === 'seafarers' ? '🛣️⛵ 주황 도로 또는 하늘색 배를 누르세요.' : '🛣️ 방금 놓은 마을에 이어지는 도로를 누르세요.') : `${who}이(가) 길을 놓는 중…`;
     case 'roll':
       return mine ? '🎲 주사위를 굴리세요. (기사 카드는 굴리기 전에도 쓸 수 있어요)' : `${who}의 차례…`;
     case 'discard':
       return mine ? '🃏 7이 나왔습니다. 카드를 버려야 합니다.' : `${who}이(가) 카드를 버리는 중…`;
+    case 'gold':
+      return mine ? '✨ 금광에서 받을 자원을 고르세요.' : `${who}이(가) 금광 자원을 고르는 중…`;
+    case 'chooseThreat':
+      return mine ? '⚔️ 도둑 또는 해적을 고르세요.' : `${who}이(가) 도둑이나 해적을 고르는 중…`;
+    case 'tradeResponse':
+      return mine ? `🤝 ${game.name(game.pendingTrade.from)}의 거래 제안에 답하세요.` : `${who}이(가) 거래를 검토하는 중…`;
     case 'moveRobber':
-      return mine ? '🥷 도둑을 옮길 타일을 누르세요.' : `${who}이(가) 도둑을 옮기는 중…`;
+      return mine ? '🥷 도둑을 옮길 땅 타일을 누르세요.' : `${who}이(가) 도둑을 옮기는 중…`;
+    case 'movePirate':
+      return mine ? '☠️ 해적을 옮길 바다 타일을 누르세요.' : `${who}이(가) 해적을 옮기는 중…`;
     case 'roadBuilding':
-      return mine ? `🛣️ 공짜 도로 ${g.rbLeft}개를 놓으세요.` : `${who}이(가) 도로를 놓는 중…`;
+      return mine ? `🛣️ 공짜 길 ${g.rbLeft}개를 놓으세요.` : `${who}이(가) 길을 놓는 중…`;
     case 'main':
       if (!mine) return `${who}의 차례…`;
       if (mode === 'road') return '🛣️ 도로를 지을 곳을 누르세요. (취소: 같은 버튼 다시)';
+      if (mode === 'ship') return '⛵ 배를 놓을 바닷길을 누르세요.';
+      if (mode === 'moveShipSource') return '⛵ 옮길 배를 누르세요. (보라색 길)';
+      if (mode === 'moveShipTarget') return '⛵ 배를 옮길 새 위치를 누르세요.';
       if (mode === 'settlement') return '🏠 마을을 지을 곳을 누르세요.';
       if (mode === 'city') return '🏙️ 도시로 올릴 내 마을을 누르세요.';
       return '내 차례입니다. 건설하거나 거래하고, 끝나면 "턴 종료"를 누르세요.';
@@ -300,7 +376,7 @@ function renderSide() {
         g.longestHolder === i ? h('span', { title: '가장 긴 도로' }, '🛣️') : null,
         g.armyHolder === i ? h('span', { title: '최대 기사단' }, '⚔️') : null,
         h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `승점 ${i === ME && !spectate ? g.totalVP(i) : g.publicVP(i)}`),
-        h('span', { class: 'sub' }, `손패 ${g.cards(i)} · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · 도로길이 ${pl.longestRoad}`),
+        h('span', { class: 'sub' }, `손패 ${g.cards(i)} · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 특별점수 ${pl.specialVP}` : `도로길이 ${pl.longestRoad}`}`),
       );
     }),
   );
@@ -317,6 +393,7 @@ function renderSide() {
         'div',
         { class: 'dev' },
         h('span', {}, `🃏 ${DEV_KO[t]} ×${cards.length}${fresh ? ` (이번 턴 구입 ${fresh})` : ''}`),
+        h('button', { class: 'info', onclick: () => openDevHelp(t), title: `${DEV_KO[t]} 설명` }, '?'),
         t === 'victory' ? h('span', { class: 'sub' }, '자동 반영') : h('button', { disabled: !canDev(t), onclick: act2 }, '사용'),
       );
     })
@@ -324,7 +401,10 @@ function renderSide() {
   const hand = h(
     'div',
     { class: 'card' },
-    h('h4', {}, spectate ? '관전 모드' : '내 손패'),
+    h('div', { class: 'card-title' },
+      h('h4', {}, spectate ? '관전 모드' : `내 손패 · ${g.variant === 'seafarers' ? '바다 확장' : '오리지널'}`),
+      h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
+    ),
     h('div', { class: 'hand' }, RES.map((r) => h('div', { class: 'chip' + (me.res[r] ? '' : ' zero'), title: RES_KO[r] }, `${RES_ICON[r]} ${me.res[r]}`))),
     h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
@@ -340,6 +420,8 @@ function renderSide() {
       { class: 'actions' },
       h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기'),
       h('button', { class: mode === 'road' ? 'on' : '', title: '벽돌1 목재1', disabled: !(inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length), onclick: toggle('road') }, '🛣️ 도로'),
+      g.variant === 'seafarers' ? h('button', { class: mode === 'ship' ? 'on' : '', title: '목재1 양모1', disabled: !(inMain && g.can(ME, COSTS.ship) && g.legalShips(ME).length), onclick: toggle('ship') }, '⛵ 배') : null,
+      g.variant === 'seafarers' ? h('button', { class: mode?.startsWith('moveShip') ? 'on' : '', disabled: !(inMain && g.movableShips(ME).length), onclick: toggle('moveShipSource') }, '↔️ 배 이동') : null,
       h('button', { class: mode === 'settlement' ? 'on' : '', title: '벽돌1 목재1 양모1 곡물1', disabled: !(inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length), onclick: toggle('settlement') }, '🏠 마을'),
       h('button', { class: mode === 'city' ? 'on' : '', title: '곡물2 광석3', disabled: !(inMain && g.can(ME, COSTS.city) && g.legalCities(ME).length), onclick: toggle('city') }, '🏙️ 도시'),
       h('button', { title: '양모1 곡물1 광석1', disabled: !(inMain && g.can(ME, COSTS.dev) && g.devDeck.length), onclick: () => act(() => g.buyDev(ME)) }, `🃏 발전카드 (${g.devDeck.length})`),
@@ -347,7 +429,7 @@ function renderSide() {
       h('button', { disabled: !inMain, onclick: openPlayerTrade }, '🤝 플레이어 거래'),
       h('button', { class: 'wide', disabled: !inMain, onclick: () => act(() => g.endTurn(ME)) }, '⏭ 턴 종료'),
     ),
-    h('div', { class: 'sub', style: 'margin-top:8px;font-size:11px;color:#9bb4c4' }, '비용 · 도로 🧱🪵 · 마을 🧱🪵🐑🌾 · 도시 🌾🌾⛏️⛏️⛏️ · 발전카드 🐑🌾⛏️'),
+    h('div', { class: 'sub', style: 'margin-top:8px;font-size:11px;color:#9bb4c4' }, `비용 · 도로 🧱🪵${g.variant === 'seafarers' ? ' · 배 🪵🐑' : ''} · 마을 🧱🪵🐑🌾 · 도시 🌾🌾⛏️⛏️⛏️ · 발전카드 🐑🌾⛏️`),
   );
 
   // 기록
@@ -379,6 +461,22 @@ function onRobberHex(hexId) {
     );
   } else {
     act(() => game.moveRobber(ME, hexId, victims.length ? victims[0] : null));
+  }
+}
+
+function onPirateHex(hexId) {
+  const victims = game.pirateVictims(ME, hexId);
+  if (victims.length > 1) {
+    openModal(
+      'pirate-victim',
+      '누구의 카드를 가져올까요?',
+      (close) => h('div', { class: 'row' }, victims.map((q) =>
+        h('button', { onclick: () => { close(); act(() => game.movePirate(ME, hexId, q)); } }, `${game.name(q)} (손패 ${game.cards(q)}장)`),
+      )),
+      false,
+    );
+  } else {
+    act(() => game.movePirate(ME, hexId, victims.length ? victims[0] : null));
   }
 }
 
@@ -419,6 +517,76 @@ function stepper(label, value, max, onChange) {
     h('span', { class: 'n' }, value),
     h('button', { disabled: value >= max, onclick: () => onChange(value + 1) }, '+'),
   );
+}
+
+function openAITrade() {
+  const offer = game.pendingTrade;
+  openModal('ai-trade', `${game.name(offer.from)}의 거래 제안`, (close) =>
+    h(
+      'div',
+      {},
+      h('div', { class: 'trade-offer' },
+        h('div', {}, h('b', {}, 'AI가 주는 것'), h('p', {}, fmtHand(offer.give))),
+        h('div', { class: 'trade-arrow' }, '⇄'),
+        h('div', {}, h('b', {}, 'AI가 원하는 것'), h('p', {}, fmtHand(offer.get))),
+      ),
+      h('p', { class: 'sub' }, '승낙하기 전에는 어떤 자원도 움직이지 않습니다.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'primary', onclick: () => {
+          const r = game.respondTrade(ME, true);
+          if (!r.ok) toast(r.error);
+          finish(close);
+        } }, '승낙'),
+        h('button', { onclick: () => { game.respondTrade(ME, false); finish(close); } }, '거절'),
+      ),
+    ),
+  false);
+}
+
+function openDevHelp(selected = null) {
+  const types = selected ? [selected] : ['knight', 'roadBuilding', 'yearOfPlenty', 'monopoly', 'victory'];
+  openModal('dev-help', selected ? `${DEV_KO[selected]} 카드` : '발전 카드 설명', (close) =>
+    h(
+      'div',
+      {},
+      h('p', { class: 'sub' }, '구입한 턴에는 사용할 수 없습니다. 승점 외 카드는 턴마다 1장만 씁니다.'),
+      h('div', { class: 'help-list' }, types.map((t) =>
+        h('section', { class: 'help-item' }, h('h4', {}, `🃏 ${DEV_KO[t]}`), h('p', {}, DEV_HELP[t])),
+      )),
+      h('button', { onclick: close }, '닫기'),
+    ),
+  );
+}
+
+function openThreatChoice() {
+  openModal('threat', '무엇을 옮길까요?', (close) =>
+    h('div', { class: 'row' },
+      h('button', { onclick: () => { close(); act(() => game.chooseThreat(ME, 'robber')); } }, '🥷 도둑 · 땅 생산 차단'),
+      h('button', { onclick: () => { close(); act(() => game.chooseThreat(ME, 'pirate')); } }, '☠️ 해적 · 배 건설 차단'),
+    ),
+  false);
+}
+
+function openGoldChoice() {
+  const need = game.pendingGold[ME];
+  const pick = Object.fromEntries(RES.map((r) => [r, 0]));
+  openModal('gold', `금광 자원 ${need}장을 고르세요`, (close, redraw) => {
+    const total = RES.reduce((a, r) => a + pick[r], 0);
+    return h(
+      'div',
+      {},
+      RES.map((r) => stepper(`${RES_ICON[r]} ${RES_KO[r]} (은행 ${game.bank[r]})`, pick[r], Math.min(game.bank[r], need - total + pick[r]), (v) => {
+        pick[r] = v;
+        redraw();
+      })),
+      h('p', {}, `선택 ${total} / ${need}`),
+      h('button', { class: 'primary', disabled: total !== need, onclick: () => {
+        const result = game.claimGold(ME, pick);
+        if (!result.ok) return toast(result.error);
+        finish(close);
+      } }, '받기'),
+    );
+  }, false);
 }
 
 function openDiscard() {
