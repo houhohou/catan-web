@@ -201,3 +201,14 @@ button.info { padding: 2px 8px; font-size: 11px; border-radius: 999px; border-bo
   #live-log { grid-area: log; height: 250px; }
   #side { width: 100%; }
 }
+
+/* 주사위로 자원을 낸 타일 강조와, 자원이 플레이어에게 날아가는 연출 */
+#board .lit-edge { animation: lit-edge 1.1s ease-in-out infinite alternate; }
+@keyframes lit-edge { from { stroke: #ffffff; } to { stroke: #ffd23f; } }
+#board .lit-token { animation: lit-token 0.5s ease-out; }
+@keyframes lit-token { 0% { transform: scale(0.5); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
+#fly-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.fly-chip { position: absolute; left: 0; top: 0; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 22px; border-radius: 50%; background: #fffbe8; border: 4px solid #6a4a2f; box-shadow: 0 0 0 2px #1b120a, 0 3px 6px rgba(0, 0, 0, 0.45); will-change: transform; }
+.pl.got { animation: pl-got 0.6s ease-out; }
+@keyframes pl-got { 0% { background: #ffe27a; transform: scale(1.03); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { #board .lit-edge, #board .lit-token, .pl.got { animation: none; } }

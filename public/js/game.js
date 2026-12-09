@@ -233,7 +233,7 @@ export class Game {
     this.variant = 'base';
     this.targetVP = 10;
     this.rollCount = 0;
-    this.lastProduction = null; // { roll, hexes } 가장 최근 주사위로 자원을 낸 타일
+    this.lastProduction = null; // { roll, hexes, gains } 가장 최근 주사위로 자원을 낸 타일과 받은 사람
     this.stats = {
       dice: Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [n, 0])),
       gained: Array(numPlayers).fill(0),
@@ -378,7 +378,7 @@ export class Game {
     this.dice = [d1, d2];
     this.rollCount++;
     this.stats.dice[t]++;
-    this.lastProduction = { roll: t, hexes: [] };
+    this.lastProduction = { roll: t, hexes: [], gains: [] };
     this.say(`🎲 ${this.name(p)}: ${d1} + ${d2} = ${t}`);
     if (t === 7) {
       this.pendingDiscard = {};
@@ -396,13 +396,16 @@ export class Game {
   }
   produce(t) {
     const gains = this.players.map(() => emptyHand());
+    const from = []; // 어느 타일에서 누가 무엇을 몇 장 받는지 (화면 연출용)
     for (const hex of this.board.hexes) {
       if (hex.num !== t || hex.id === this.robber || !hex.res) continue;
       let any = false;
       for (const v of hex.vertices) {
         const b = this.buildings[v];
         if (b) {
-          gains[b.owner][hex.res] += b.type === 'city' ? 2 : 1;
+          const count = b.type === 'city' ? 2 : 1;
+          gains[b.owner][hex.res] += count;
+          from.push({ hex: hex.id, player: b.owner, res: hex.res, n: count });
           any = true;
         }
       }
@@ -429,6 +432,8 @@ export class Game {
         }
       }
     }
+    // 은행이 모자라 못 받은 자원은 연출에서도 뺀다
+    if (this.lastProduction) this.lastProduction.gains = from.filter((f) => gains[f.player][f.res] > 0);
     let any = false;
     gains.forEach((g, i) => {
       if (sumHand(g)) {

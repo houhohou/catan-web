@@ -358,13 +358,31 @@ function renderBoard() {
 
   // 방금 주사위로 자원을 낸 타일 표시 (다음 굴림 전까지)
   if (game.dice && game.lastProduction) {
-    for (const id of game.lastProduction.hexes) {
+    const lit = new Set(game.lastProduction.hexes);
+    const ptsOf = (hex) => hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
+    // 나머지 타일은 어둡게 눌러서, 자원을 낸 타일만 밝게 남긴다
+    if (lit.size) {
+      for (const hex of B.hexes) {
+        if (!lit.has(hex.id)) svg.append(s('polygon', { points: ptsOf(hex), fill: 'rgba(18, 12, 6, 0.42)', 'pointer-events': 'none' }));
+      }
+    }
+    for (const id of lit) {
       const hex = B.hexes[id];
       if (!hex) continue;
-      const pts = hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
+      const cx = hex.x * S;
+      const cy = hex.y * S + 4;
+      const red = hex.num === 6 || hex.num === 8;
       svg.append(
-        s('polygon', { points: pts, fill: 'rgba(255, 243, 160, 0.14)', stroke: '#fff2a0', 'stroke-width': 5, 'stroke-linejoin': 'round', 'pointer-events': 'none' }),
-        s('circle', { cx: hex.x * S, cy: hex.y * S + 4, r: 21.5, fill: 'none', stroke: '#ffd84a', 'stroke-width': 3.5, 'pointer-events': 'none' }),
+        // 짙은 테두리 위에 흰 테두리: 밝은 타일에서도 어두운 타일에서도 보인다
+        s('polygon', { points: ptsOf(hex), fill: 'none', stroke: '#1b120a', 'stroke-width': 10, 'stroke-linejoin': 'round', 'pointer-events': 'none' }),
+        s('polygon', { points: ptsOf(hex), fill: 'none', stroke: '#ffffff', 'stroke-width': 5, 'stroke-linejoin': 'round', 'pointer-events': 'none', class: 'lit-edge' }),
+        // 숫자 토큰을 크게 다시 그린다
+        s('g', { class: 'lit-token', 'pointer-events': 'none', style: `transform-origin:${cx}px ${cy}px` },
+          s('circle', { cx, cy, r: 27, fill: '#1b120a' }),
+          s('circle', { cx, cy, r: 24, fill: '#ff7a1a' }),
+          s('circle', { cx, cy, r: 19.5, fill: '#fffbe8', stroke: '#1b120a', 'stroke-width': 1.5 }),
+          s('text', { x: cx, y: cy + 7.5, 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 900, fill: red ? '#c62828' : '#1b120a' }, hex.num),
+        ),
       );
     }
   }
@@ -579,7 +597,7 @@ function renderSide() {
       const says = chat && chat.who === i && Date.now() < chat.until ? chat.text : null;
       return h(
         'div',
-        { class: 'pl' + (live ? ' cur' : '') },
+        { class: 'pl' + (live ? ' cur' : ''), 'data-player': i },
         h('span', { class: 'avatar', style: `border-color:${color}` }, pl.avatar || '🙂'),
         h('b', {}, pl.name),
         pl.isAI ? h('span', { class: 'lv' }, LEVEL_KO[pl.level] || '') : null,
@@ -1106,6 +1124,58 @@ function chatFor(line) {
 }
 
 // 직전 화면과 비교해 새로 일어난 일에만 효과를 낸다.
+// 주사위로 받은 자원이 타일에서 그 플레이어 칸으로 날아간다
+function flyGains() {
+  const gains = game?.lastProduction?.gains;
+  if (!gains || !gains.length) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const svg = $('#board');
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return;
+  let layer = $('#fly-layer');
+  if (!layer) {
+    layer = h('div', { id: 'fly-layer' });
+    document.body.append(layer);
+  }
+  let order = 0;
+  for (const gain of gains) {
+    const hex = game.board.hexes[gain.hex];
+    const target = document.querySelector(`#side .pl[data-player="${Number(gain.player)}"]`);
+    if (!hex || !target) continue;
+    const pt = new DOMPoint(hex.x * S, hex.y * S + 4).matrixTransform(ctm);
+    const box = target.getBoundingClientRect();
+    const tx = box.left + 26;
+    const ty = box.top + box.height / 2;
+    const color = PLAYER_PALETTES[gain.player].fill;
+    for (let k = 0; k < gain.n; k++) {
+      const chip = h('div', { class: `fly-chip r-${gain.res}`, style: `border-color:${color}` }, RES_ICON[gain.res]);
+      layer.append(chip);
+      const dx = tx - pt.x;
+      const dy = ty - pt.y;
+      const lift = Math.min(90, Math.abs(dx) * 0.25 + 30);
+      const anim = chip.animate(
+        [
+          { transform: `translate(${pt.x}px, ${pt.y}px) translate(-50%, -50%) scale(0.4)`, opacity: 0 },
+          { transform: `translate(${pt.x}px, ${pt.y - 26}px) translate(-50%, -50%) scale(1.25)`, opacity: 1, offset: 0.22 },
+          { transform: `translate(${pt.x + dx * 0.55}px, ${pt.y + dy * 0.55 - lift}px) translate(-50%, -50%) scale(1.1)`, opacity: 1, offset: 0.62 },
+          { transform: `translate(${tx}px, ${ty}px) translate(-50%, -50%) scale(0.55)`, opacity: 0.9 },
+        ],
+        { duration: 1150, delay: order * 140, easing: 'ease-in-out', fill: 'both' },
+      );
+      anim.onfinish = () => {
+        chip.remove();
+        const now = document.querySelector(`#side .pl[data-player="${Number(gain.player)}"]`);
+        if (now) {
+          now.classList.remove('got');
+          void now.offsetWidth;
+          now.classList.add('got');
+        }
+      };
+      order++;
+    }
+  }
+}
+
 function effects() {
   const g = game;
   const now = {
@@ -1122,6 +1192,7 @@ function effects() {
   }
   const rolled = now.roll !== seen.roll;
   showDice(rolled);
+  if (rolled) requestAnimationFrame(flyGains); // 옆 패널이 다시 그려진 뒤에 날린다
   const fresh = g.log.slice(seen.log);
   const kinds = new Set(fresh.map(logKind));
   if (now.over && !seen.over) {

@@ -62,3 +62,25 @@ t('통계: 주사위 횟수와 생산 타일이 기록된다', () => {
 });
 
 console.log('난이도·저장·통계 테스트 통과');
+
+// 생산 연출용 기록: 어느 타일에서 누가 무엇을 받았는지
+{
+  const g = new Game({ numPlayers: 3, rng: mulberry32(5), humans: [] });
+  let checked = 0;
+  for (let i = 0; i < 4000 && g.phase !== 'gameOver' && checked < 20; i++) {
+    const before = g.rollCount;
+    const hands = g.players.map((p) => ({ ...p.res }));
+    aiStep(g, g.waitingFor());
+    if (g.rollCount === before || !g.dice || g.dice[0] + g.dice[1] === 7) continue;
+    const lp = g.lastProduction;
+    assert.ok(Array.isArray(lp.gains));
+    for (const f of lp.gains) {
+      assert.ok(lp.hexes.includes(f.hex));
+      assert.equal(g.board.hexes[f.hex].res, f.res);
+      assert.ok(g.players[f.player].res[f.res] > hands[f.player][f.res]);
+    }
+    if (lp.gains.length) checked++;
+  }
+  assert.ok(checked > 0);
+  console.log('ok   생산 기록: 타일별로 받은 사람과 자원이 남는다');
+}
