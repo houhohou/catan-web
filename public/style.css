@@ -292,3 +292,19 @@ button .key { display: inline-block; margin-left: 8px; padding: 1px 6px; border-
 .com em.good { display: inline; }
 
 .actions button.wide > small.key { flex-basis: auto; }
+
+/* 멀티플레이: 시작 화면의 입력 칸과 대기실 */
+.txt { flex: 1; min-width: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid #9c7d47; background: #fffaf0; color: var(--ink); font: inherit; }
+.txt:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.txt.code { letter-spacing: 4px; font-weight: 800; text-transform: uppercase; }
+.multi { margin-top: 6px; padding-top: 14px; border-top: 1px dashed #b89c66; display: flex; flex-direction: column; gap: 8px; }
+.multi .row, #start-panel > .row { display: flex; gap: 8px; }
+.multi .row button, #start-panel > .row button { white-space: nowrap; }
+.sub.hint { margin: 0; font-size: 12px; }
+.lobby-code { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.lobby-code small { font-size: 12px; font-weight: 700; color: var(--muted); }
+.lobby-code b { font-size: 44px; letter-spacing: 10px; color: #7a2e1c; }
+.seats { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.seat { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; background: #fffaf0; border: 1px solid #b89c66; font-weight: 700; }
+.seat.empty { font-weight: 500; color: var(--muted); border-style: dashed; }
+.seat i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #2a1f16; flex: none; }

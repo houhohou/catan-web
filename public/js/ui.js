@@ -4,8 +4,9 @@ import { aiStep, aiEvaluateTrade } from './ai.js';
 import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
 import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
 import { rich, iconAt } from './icons.js';
+import { api, openStream } from './net.js';
 
-const ME = 0;
+let ME = 0; // 내 자리. 혼자 할 때는 늘 0번, 방에서는 서버가 정해 준다.
 const S = 62; // 타일 크기(px)
 const SVGNS = 'http://www.w3.org/2000/svg';
 
@@ -80,9 +81,209 @@ const settings = { variant: 'base', players: 4, level: 'normal', speed: 'normal'
   if (LEVEL_KO[stored.level]) settings.level = stored.level;
   if (SPEEDS[stored.speed]) settings.speed = stored.speed;
   settings.sound = stored.sound !== false;
+  if (typeof stored.nick === 'string') settings.nick = stored.nick.slice(0, 10);
 }
 const validSave = (save) =>
   !!save && !!VARIANT_KO[save.variant] && (save.players === 3 || save.players === 4) && !!LEVEL_KO[save.level] && typeof save.data === 'string';
+
+// ------------------------------------------------------------ 멀티플레이 (초대 코드 방)
+// 방에 들어가 있으면 게임은 서버에서 돈다. 이 화면은 서버가 보낸 판을 그대로 그리고,
+// 내가 누른 행동은 서버로 보낸다. 남의 손패는 서버가 가려서 보내 준다.
+
+const ROOM_KEY = 'catan-room-v1';
+// 서버로 보낼 행동들. 방에 있을 때는 이 함수들이 판을 바꾸지 않고 보낼 목록에 쌓인다.
+const REMOTE = [
+  'placeSetupSettlement', 'placeSetupRoad', 'placeSetupRoute', 'roll', 'discard', 'moveRobber', 'movePirate', 'chooseThreat',
+  'buildRoad', 'buildShip', 'moveShip', 'buildSettlement', 'buildCity', 'buyDev',
+  'playKnight', 'playRoadBuilding', 'playYearOfPlenty', 'playMonopoly', 'bankTrade', 'respondTrade', 'claimGold', 'endTurn',
+  'resolve', 'improve', 'buildKnight', 'activateKnight', 'promoteKnight', 'moveKnight', 'chaseRobber', 'buildWall', 'playProgress', 'discardProgress',
+];
+let net = null; // { code, token, seat, room, targets, busy, sending, calls, needV, lastV, status, stop }
+let outbox = [];
+let joinCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+
+function savedRoom() {
+  const r = loadJSON(ROOM_KEY);
+  return r && typeof r.code === 'string' && /^[A-Z0-9]{6}$/.test(r.code) && typeof r.token === 'string' && Number.isInteger(r.seat) ? r : null;
+}
+
+// 방 화면에서 빠진다. forget이면 이 브라우저에 적어 둔 방 정보도 지운다.
+function leaveNet(forget = false) {
+  if (net) {
+    net.stop?.();
+    net = null;
+  }
+  outbox = [];
+  ME = 0;
+  if (forget) {
+    try { localStorage.removeItem(ROOM_KEY); } catch { /* 무시 */ }
+  }
+}
+
+function enterRoom({ code, token, seat }) {
+  leaveNet();
+  clearTimeout(aiTimer);
+  game = null;
+  closeModal();
+  saveJSON(ROOM_KEY, { code, token, seat });
+  net = { code, token, seat, room: null, targets: {}, busy: false, sending: false, calls: 0, needV: 0, lastV: 0, status: 'connecting', stop: null };
+  net.stop = openStream(code, token, onRoomMessage, onRoomStatus);
+  $('#game').hidden = true;
+  $('#start').hidden = false;
+  renderStart();
+}
+
+function onRoomStatus(status, error) {
+  if (!net) return;
+  net.status = status;
+  if (status === 'gone' || status === 'closed') {
+    leaveNet(true);
+    showStart();
+    toast(error || '방이 닫혔습니다.');
+    return;
+  }
+  if (game) renderBanner();
+  else renderStart();
+}
+
+function onRoomMessage(msg) {
+  if (!net || msg.type !== 'state') return;
+  net.room = msg.room;
+  net.targets = msg.targets || {};
+  net.lastV = msg.v;
+  net.seat = msg.seat;
+  if (!net.sending && !net.calls && net.lastV >= net.needV) net.busy = false;
+  if (!msg.state) return renderStart(); // 아직 대기실
+  const first = !game;
+  const shell = new (GAME_TYPES[msg.room.variant] || Game)({ numPlayers: msg.room.n, humans: [] });
+  shell.restore(JSON.stringify(msg.state));
+  for (const name of REMOTE) {
+    if (typeof shell[name] === 'function') shell[name] = (_seat, ...args) => { outbox.push({ name, args }); return { ok: true }; };
+  }
+  game = shell;
+  ME = msg.seat;
+  spectate = false;
+  if (first) enterGame();
+  else render();
+}
+
+// 서버에 한 번 묻는다. 답이 오고 그 결과가 화면에 올 때까지는 다른 행동을 막는다.
+async function netCall(path, body) {
+  const me = net;
+  me.busy = true;
+  me.calls++;
+  const r = await api(`rooms/${me.code}/${path}`, body, me.token);
+  if (net !== me) return r;
+  me.calls--;
+  if (r.ok) me.needV = Math.max(me.needV, r.v || 0);
+  else toast(r.error || '서버 오류');
+  if (!me.sending && !me.calls && (!r.ok || me.lastV >= me.needV)) {
+    me.busy = false;
+    render();
+  }
+  return r;
+}
+
+// 쌓인 행동을 순서대로 서버에 보낸다
+async function flushRemote() {
+  if (!net || net.sending || !outbox.length) return;
+  const me = net;
+  me.sending = true;
+  me.busy = true;
+  let failed = false;
+  while (outbox.length && net === me && !failed) {
+    const r = await netCall('action', outbox.shift());
+    if (!r.ok) {
+      outbox = [];
+      failed = true;
+    }
+  }
+  if (net !== me) return;
+  me.sending = false;
+  if (failed || me.lastV >= me.needV) {
+    me.busy = false;
+    render();
+  }
+}
+
+// 첩자·거상 카드: 상대의 패를 본다 (방에서는 서버에 물어본다)
+function peekThen(card, q, then) {
+  if (!net) return then({ progress: game.players[q].progress, hand: game.players[q].res });
+  api(`rooms/${net.code}/peek`, { card, q }, net.token).then((r) => (r.ok ? then(r) : toast(r.error)));
+  return undefined;
+}
+
+// 방에서의 거래: AI에게는 바로 답을 받고, 사람에게는 그 사람이 답한다
+function netTradeButtons(give, get, sum, close) {
+  const ready = !!(sum(give) && sum(get));
+  const send = async (q) => {
+    close();
+    const r = await netCall('trade', { q, give, get });
+    if (r.ok) toast(r.waiting ? '제안을 보냈습니다. 답을 기다립니다.' : r.accepted ? '거래가 이루어졌습니다.' : '거절했습니다. 조건을 바꿔 보세요.');
+  };
+  const others = game.players.map((_, i) => i).filter((i) => i !== ME);
+  return [
+    others.some((i) => game.players[i].isAI) ? h('button', { class: 'primary', disabled: !ready, onclick: () => send('ai') }, 'AI에게 제안') : null,
+    ...others.filter((i) => !game.players[i].isAI).map((i) => h('button', { class: 'primary', disabled: !ready, onclick: () => send(i) }, `${game.name(i)}에게 제안`)),
+  ];
+}
+
+async function createRoom() {
+  const r = await api('rooms', { variant: settings.variant, players: settings.players, level: settings.level, name: settings.nick || '' });
+  if (!r.ok) return toast(r.error);
+  enterRoom(r);
+  return undefined;
+}
+async function joinRoom() {
+  if (joinCode.length !== 6) return toast('초대 코드 6자를 넣어 주세요.');
+  const r = await api(`rooms/${joinCode}/join`, { name: settings.nick || '' });
+  if (!r.ok) return toast(r.error);
+  enterRoom(r);
+  return undefined;
+}
+
+// 시작 화면의 "친구와 함께" 칸
+function multiSection() {
+  const saved = savedRoom();
+  const nick = h('input', { class: 'txt', maxlength: 10, placeholder: '내 별명', value: settings.nick || '', 'aria-label': '내 별명',
+    oninput: (ev) => { settings.nick = ev.target.value.slice(0, 10); saveJSON(SETTINGS_KEY, settings); } });
+  const code = h('input', { class: 'txt code', maxlength: 6, placeholder: '초대 코드', value: joinCode, 'aria-label': '초대 코드', autocapitalize: 'characters', autocomplete: 'off',
+    oninput: (ev) => { joinCode = ev.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); ev.target.value = joinCode; } });
+  return h('div', { class: 'opt multi' },
+    h('h3', {}, '친구와 함께 (초대 코드)'),
+    saved ? h('button', { class: 'resume', onclick: () => enterRoom(saved) }, h('b', {}, '▶ 방으로 돌아가기'), h('small', {}, `초대 코드 ${saved.code}`)) : null,
+    h('div', { class: 'row' }, nick, h('button', { onclick: createRoom }, '방 만들기')),
+    h('div', { class: 'row' }, code, h('button', { onclick: joinRoom }, '코드로 들어가기')),
+    h('p', { class: 'sub hint' }, '방은 위에서 고른 게임·인원·난이도로 만들어집니다. 빈자리는 AI가 채웁니다.'),
+  );
+}
+
+// 대기실: 초대 코드를 보여 주고 친구를 기다린다
+function renderLobby() {
+  const room = net.room;
+  const link = `${location.origin}/?room=${net.code}`;
+  const copy = () => {
+    const done = () => toast('주소를 복사했습니다.');
+    const failed = () => toast('복사하지 못했습니다. 주소를 직접 골라 복사하세요.');
+    if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, failed);
+    else failed();
+  };
+  $('#start-panel').replaceChildren(...[
+    h('div', { class: 'lobby-code' }, h('small', {}, '초대 코드'), h('b', {}, net.code)),
+    h('div', { class: 'row' },
+      h('input', { class: 'txt', readonly: true, value: link, 'aria-label': '초대 주소', onclick: (ev) => ev.target.select() }),
+      h('button', { onclick: copy }, '주소 복사')),
+    h('p', { class: 'sub' }, room ? `${VARIANT_KO[room.variant]} · ${room.n}인 · AI ${LEVEL_KO[room.level]}` : net.status === 'offline' ? '연결이 끊겼습니다. 다시 잇는 중…' : '연결하는 중…'),
+    room ? h('div', { class: 'seats' }, room.seats.map((s, i) =>
+      h('div', { class: 'seat' + (s ? '' : ' empty') },
+        h('i', { style: `background:${PLAYER_PALETTES[i].fill}` }),
+        s ? `${s.name}${i === net.seat ? ' (나)' : ''}${i === 0 ? ' · 방장' : ''}` : '빈자리 (시작하면 AI)'))) : null,
+    room && net.seat === 0
+      ? h('button', { class: 'primary start-go', onclick: async () => { const r = await api(`rooms/${net.code}/start`, {}, net.token); if (!r.ok) toast(r.error); } }, '게임 시작')
+      : h('p', { class: 'sub' }, '방장이 시작하기를 기다리는 중…'),
+    h('button', { onclick: () => { leaveNet(true); renderStart(); } }, '방에서 나가기'),
+  ].filter(Boolean));
+}
 
 // ------------------------------------------------------------ 시작
 
@@ -113,6 +314,7 @@ function enterGame() {
 }
 
 function startGame(n, seed, variant = 'base', level = 'normal') {
+  leaveNet();
   spectate = new URLSearchParams(location.search).has('spectate');
   game = newGame(VARIANT_KO[variant] ? variant : 'base', n, LEVEL_KO[level] ? level : 'normal', seed);
   enterGame();
@@ -121,6 +323,7 @@ function startGame(n, seed, variant = 'base', level = 'normal') {
 function resumeGame() {
   const save = loadJSON(SAVE_KEY);
   if (!validSave(save)) return renderStart();
+  leaveNet();
   spectate = false;
   try {
     game = newGame(save.variant, save.players, save.level, 0).restore(save.data);
@@ -134,7 +337,7 @@ function resumeGame() {
 }
 
 function autosave() {
-  if (spectate) return;
+  if (spectate || net) return; // 방의 게임은 서버가 보관한다
   if (game.phase === 'gameOver') {
     try { localStorage.removeItem(SAVE_KEY); } catch { /* 무시 */ }
     return;
@@ -145,6 +348,7 @@ function autosave() {
 }
 
 function showStart() {
+  leaveNet(); // 방 정보는 남겨 두어 다시 들어올 수 있다
   clearTimeout(aiTimer);
   game = null;
   closeModal();
@@ -154,6 +358,7 @@ function showStart() {
 }
 
 function renderStart() {
+  if (net && !game) return renderLobby();
   const seg = (key, options) =>
     h('div', { class: 'seg' }, options.map(([value, label, sub]) =>
       h('button', {
@@ -182,7 +387,8 @@ function renderStart() {
       ['normal', '보통', '기본 실력'],
       ['hard', '어려움', '빈틈없는 운영'],
     ])),
-    h('button', { class: 'primary start-go', onclick: () => startGame(settings.players, 0, settings.variant, settings.level) }, '게임 시작'),
+    h('button', { class: 'primary start-go', onclick: () => startGame(settings.players, 0, settings.variant, settings.level) }, '혼자 시작 (나 vs AI)'),
+    multiSection(),
   ].filter(Boolean));
 }
 
@@ -208,7 +414,7 @@ $('#btn-home').addEventListener('click', showStart);
 
 function pump() {
   clearTimeout(aiTimer);
-  if (!game || game.phase === 'gameOver') return;
+  if (net || !game || game.phase === 'gameOver') return; // 방에서는 서버가 AI를 움직인다
   const w = game.waitingFor();
   if (w < 0 || !game.players[w].isAI) return;
   const delay = (game.phase === 'roll' ? 700 : game.phase.startsWith('setup') ? 350 : 450) * SPEEDS[settings.speed].k;
@@ -220,6 +426,7 @@ function pump() {
 }
 
 function act(fn) {
+  if (net?.busy) return; // 앞선 행동의 결과를 기다리는 중
   const r = fn();
   if (!r.ok) toast(r.error);
   else {
@@ -235,6 +442,7 @@ function act(fn) {
 
 function render() {
   if (!game) return;
+  if (net) flushRemote();
   if (mode && (game.phase !== 'main' || game.waitingFor() !== ME)) mode = null;
   if (mode !== 'pick') picker = null;
   trackRecent();
@@ -255,6 +463,7 @@ function render() {
   renderCkHud();
   renderLiveLog();
   autosave();
+  if (net?.busy) return; // 서버 답을 기다리는 동안에는 창을 새로 열지 않는다
   if (!spectate && game.phase === 'discard' && game.pendingDiscard[ME] !== undefined && !modalKind) openDiscard();
   if (!spectate && game.phase === 'gold' && game.pendingGold?.[ME] !== undefined && !modalKind) openGoldChoice();
   if (!spectate && game.phase === 'chooseThreat' && game.current === ME && !modalKind) openThreatChoice();
@@ -294,7 +503,7 @@ function vertexPips(vk) {
 }
 
 function hotspots() {
-  if (!game || game.phase === 'gameOver' || spectate || game.waitingFor() !== ME) return {};
+  if (!game || game.phase === 'gameOver' || spectate || game.waitingFor() !== ME || net?.busy) return {};
   if (game.variant === 'ck') {
     const ck = ckHotspots();
     if (ck) return ck;
@@ -731,7 +940,7 @@ function bannerText() {
 }
 function renderBanner() {
   const banner = $('#banner');
-  banner.replaceChildren(...rich(bannerText()));
+  banner.replaceChildren(...rich((net?.status === 'offline' ? '⚠ 연결이 끊겼습니다. 다시 잇는 중… ' : '') + bannerText()));
   banner.classList.toggle('mine', !spectate && game.phase !== 'gameOver' && game.waitingFor() === ME);
 }
 
@@ -806,7 +1015,8 @@ function renderSide() {
         'div',
         { class: 'pl' + (live ? ' cur' : ''), 'data-player': i },
         h('span', { class: 'avatar', style: `border-color:${color}` }, pl.avatar || '🙂'),
-        h('b', {}, pl.name),
+        h('b', {}, net && i === ME ? `${pl.name} (나)` : pl.name),
+        net?.room?.seats[i] && !net.room.seats[i].online ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null,
         pl.isAI ? h('span', { class: 'lv' }, LEVEL_KO[pl.level] || '') : null,
         g.longestHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
         g.armyHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': ARMY_TIP }, '⚔️ 최대기사단 +2') : null,
@@ -1075,7 +1285,7 @@ function openPending(info) {
 // 진보 카드 쓰기: 필요한 대상을 먼저 고르게 한다
 function playCard(card) {
   const g = game;
-  const targets = g.cardTargets(ME, card);
+  const targets = net ? net.targets[card] || [] : g.cardTargets(ME, card);
   const title = `📜 ${PROGRESS[card].ko}`;
   const go = (args) => {
     picker = null;
@@ -1126,15 +1336,15 @@ function playCard(card) {
     case 'merchant': return pickOn('hx', targets, '상인: 상인을 놓을 타일을 누르세요.', (hex) => go({ hex }));
     case 'deserter': return pickPlayer((q) => go({ q }));
     case 'spy':
-      return pickPlayer((q) => openModal('ck-card', `${title}: ${g.name(q)}의 진보 카드`, (close) => h('div', {},
-        h('div', { class: 'help-list' }, g.players[q].progress.map((c, i) => h('section', { class: 'help-item' },
+      return pickPlayer((q) => peekThen('spy', q, (seen) => openModal('ck-card', `${title}: ${g.name(q)}의 진보 카드`, (close) => h('div', {},
+        h('div', { class: 'help-list' }, seen.progress.map((c, i) => h('section', { class: 'help-item' },
           h('h4', {}, `📜 ${PROGRESS[c].ko}`), h('p', {}, PROGRESS[c].help),
           h('button', { onclick: () => { close(); go({ q, i }); } }, '가져오기')))),
-        h('button', { onclick: close }, '취소'))));
+        h('button', { onclick: close }, '취소')))));
     case 'masterMerchant':
-      return pickPlayer((q) => {
-        const hand = g.players[q].res;
-        const need = Math.min(2, g.cards(q));
+      return pickPlayer((q) => peekThen('masterMerchant', q, (seen) => {
+        const hand = seen.hand;
+        const need = Math.min(2, ALL.reduce((a, r) => a + (hand[r] || 0), 0));
         const pick = Object.fromEntries(ALL.map((r) => [r, 0]));
         openModal('ck-card', `${title}: ${g.name(q)}의 손패`, (close, redraw) => {
           const total = ALL.reduce((a, r) => a + pick[r], 0);
@@ -1145,7 +1355,7 @@ function playCard(card) {
               h('button', { class: 'primary', disabled: total !== need, onclick: () => { close(); go({ q, cards: ALL.flatMap((r) => Array(pick[r]).fill(r)) }); } }, '가져오기'),
               h('button', { onclick: close }, '취소')));
         });
-      });
+      }));
     case 'commercialHarbor': {
       if (!targets.length) return toast('상품을 가진 상대가 없습니다.');
       const offers = {};
@@ -1256,9 +1466,9 @@ function openAITrade() {
       'div',
       {},
       h('div', { class: 'trade-offer' },
-        h('div', {}, h('b', {}, 'AI가 주는 것'), h('p', {}, game.fmt(offer.give))),
+        h('div', {}, h('b', {}, '상대가 주는 것'), h('p', {}, game.fmt(offer.give))),
         h('div', { class: 'trade-arrow' }, '⇄'),
-        h('div', {}, h('b', {}, 'AI가 원하는 것'), h('p', {}, game.fmt(offer.get))),
+        h('div', {}, h('b', {}, '상대가 원하는 것'), h('p', {}, game.fmt(offer.get))),
       ),
       h('p', { class: 'sub' }, '승낙하기 전에는 어떤 자원도 움직이지 않습니다.'),
       h('div', { class: 'row' },
@@ -1267,7 +1477,7 @@ function openAITrade() {
           if (!r.ok) toast(r.error);
           finish(close);
         } }, '승낙'),
-        h('button', { onclick: () => { close(); openCounterTrade(offer); } }, '역제안'),
+        net && !game.players[offer.from].isAI ? null : h('button', { onclick: () => { close(); openCounterTrade(offer); } }, '역제안'),
         h('button', { onclick: () => { game.respondTrade(ME, false); finish(close); } }, '거절'),
       ),
     ),
@@ -1292,6 +1502,12 @@ function openCounterTrade(offer) {
       keys.filter((r) => aiHand[r] > 0 || get[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]}`, get[r], aiHand[r], (value) => { get[r] = value; redraw(); })),
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
+          if (net) {
+            const from = game.name(offer.from);
+            close();
+            netCall('counter', { give, get }).then((r) => { if (r.ok) toast(r.accepted ? `${iga(from)} 역제안을 승낙했습니다.` : `${iga(from)} 역제안을 거절했습니다.`); });
+            return undefined;
+          }
           const accepted = aiEvaluateTrade(game, offer.from, ME, give, get);
           const result = game.respondCounterTrade(ME, give, get, accepted);
           if (!result.ok) return toast(result.error);
@@ -1424,7 +1640,8 @@ function openPlayerTrade() {
       h('div', { style: 'margin-top:8px' }, '내가 받을 것'),
       keys.map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]}`, get[r], 9, (v) => { get[r] = v; redraw(); })),
       h('div', { class: 'row', style: 'margin-top:12px' },
-        h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
+        ...(net ? netTradeButtons(give, get, sum, close) : [
+          h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
           const others = game.players.map((_, i) => i).filter((i) => i !== ME);
           for (const q of others) {
             if (aiEvaluateTrade(game, q, ME, give, get) && game.playerTrade(ME, q, give, get).ok) return finish(close);
@@ -1433,6 +1650,7 @@ function openPlayerTrade() {
           toast('모두 거절했습니다. 조건을 바꿔 보세요.');
           render();
         } }, '모두에게 제안'),
+        ]),
         h('button', { onclick: close }, '닫기'),
       ),
     );
@@ -1520,8 +1738,8 @@ function openGameOver() {
       h('p', { class: 'sub' }, `${VARIANT_KO[g.variant] || ''} · ${g.n}인 · ${Math.ceil(g.turnNo / g.n)}라운드`),
       statsView(),
       h('div', { class: 'row' },
-        h('button', { class: 'primary', onclick: () => startGame(g.n, 0, g.variant, level) }, '같은 설정으로 다시'),
-        h('button', { onclick: showStart }, '처음 화면'),
+        net ? null : h('button', { class: 'primary', onclick: () => startGame(g.n, 0, g.variant, level) }, '같은 설정으로 다시'),
+        h('button', { onclick: () => { if (net) leaveNet(true); showStart(); } }, '처음 화면'),
         h('button', { onclick: () => { closeModal(); modalKind = 'over'; } }, '보드 보기'),
       ),
     ),

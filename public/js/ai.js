@@ -160,11 +160,14 @@ function unloadTrade(game, p) {
 }
 
 function tryHumanTrade(game, p, cost) {
-  const human = game.players[0];
+  // 사람이 여럿이면(멀티플레이) 그중 한 명을 고른다. 혼자 하는 게임에서는 늘 0번 자리다.
+  const humans = game.players.map((pl, i) => (pl.isAI || i === p ? -1 : i)).filter((i) => i >= 0);
   const me = game.players[p];
-  if (!human || human.isAI || p === 0 || me.offerTurn === game.turnNo) return false;
+  if (!humans.length || me.offerTurn === game.turnNo) return false;
+  const h = humans.length === 1 ? humans[0] : humans[Math.floor(game.rng() * humans.length)];
+  const human = game.players[h];
   me.offerTurn = game.turnNo;
-  if (game.publicVP(0) >= 9 || game.rng() > 0.55) return false;
+  if (game.publicVP(h) >= 9 || game.rng() > 0.55) return false;
 
   const wanted = game.handKeys().filter((r) => me.res[r] < (cost[r] || 0) && human.res[r] > 0);
   const spare = RES.filter((r) => r !== wanted[0] && me.res[r] > (cost[r] || 0));
@@ -172,7 +175,7 @@ function tryHumanTrade(game, p, cost) {
   spare.sort((a, b) => (me.res[b] - (cost[b] || 0)) - (me.res[a] - (cost[a] || 0)));
   const give = { [spare[0]]: 1 };
   const get = { [wanted[0]]: 1 };
-  return game.proposeTrade(p, 0, give, get).ok;
+  return game.proposeTrade(p, h, give, get).ok;
 }
 
 function robberOnMine(game, p) {
