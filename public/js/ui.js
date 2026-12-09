@@ -39,6 +39,8 @@ let modalKind = null;
 let spectate = false;
 let selectedShip = null;
 let seen = null; // 직전 화면 상태. 바뀐 부분에만 효과(주사위, 소리, 말풍선)를 낸다.
+let built = null; // 직전 화면의 말 목록. 새로 놓인 말을 찾는 데 쓴다.
+let recent = { edges: [], verts: [] }; // 가장 최근에 놓인 말 (보드에 고리로 표시)
 let chat = null; // { who, text, until }
 
 const SAVE_KEY = 'catan-save-v1';
@@ -81,6 +83,8 @@ function enterGame() {
   mode = null;
   selectedShip = null;
   seen = null;
+  built = null;
+  recent = { edges: [], verts: [] };
   chat = null;
   closeModal();
   $('#start').hidden = true;
@@ -213,6 +217,7 @@ function act(fn) {
 function render() {
   if (!game) return;
   if (mode && (game.phase !== 'main' || game.waitingFor() !== ME)) mode = null;
+  trackRecent();
   renderBoard();
   effects();
   renderSide();
@@ -224,6 +229,30 @@ function render() {
   if (!spectate && game.phase === 'chooseThreat' && game.current === ME && !modalKind) openThreatChoice();
   if (!spectate && game.phase === 'tradeResponse' && game.pendingTrade?.to === ME && !modalKind) openAITrade();
   if (game.phase === 'gameOver' && modalKind !== 'over') openGameOver();
+}
+
+// 방금 놓인 도로·배·마을·도시를 찾아 둔다. 다음 말이 놓이거나 주사위를 굴리면 바뀐다.
+function trackRecent() {
+  const now = {
+    edges: new Set([...Object.keys(game.roads), ...Object.keys(game.ships || {})]),
+    verts: new Map(Object.entries(game.buildings).map(([k, b]) => [k, b.type])),
+    roll: game.rollCount,
+  };
+  if (built) {
+    const edges = [...now.edges].filter((k) => !built.edges.has(k));
+    const verts = [...now.verts.keys()].filter((k) => built.verts.get(k) !== now.verts.get(k));
+    if (edges.length || verts.length) recent = { edges, verts };
+    else if (now.roll !== built.roll) recent = { edges: [], verts: [] };
+  }
+  built = now;
+}
+
+// 교차점의 생산력: 맞닿은 타일 숫자의 확률 점(●) 합계
+function vertexPips(vk) {
+  return game.board.vertices[vk].hexes.reduce((sum, id) => {
+    const hex = game.board.hexes[id];
+    return sum + (hex.num && hex.terrain !== 'sea' && hex.terrain !== 'desert' ? PIPS[hex.num] : 0);
+  }, 0);
 }
 
 function hotspots() {
@@ -387,6 +416,31 @@ function renderBoard() {
     }
   }
 
+  // 도둑이 막은 타일: 숫자 토큰을 흐리게 하고 빗금을 긋는다
+  {
+    const hex = B.hexes[game.robber];
+    if (hex.num) {
+      const cx = hex.x * S;
+      const cy = hex.y * S + 4;
+      svg.append(
+        s('circle', { cx, cy, r: 19, fill: 'rgba(40, 30, 22, 0.62)', 'pointer-events': 'none' }),
+        s('line', { x1: cx - 12, y1: cy + 12, x2: cx + 12, y2: cy - 12, stroke: '#e5392f', 'stroke-width': 4, 'stroke-linecap': 'round', 'pointer-events': 'none' }),
+      );
+    }
+  }
+
+  // 방금 놓인 도로·배 아래에 밝은 띠
+  for (const ek of recent.edges) {
+    const E = B.edges[ek];
+    if (!E) continue;
+    const [ax, ay] = P(B.vertices[E.a]);
+    const [bx, by] = P(B.vertices[E.b]);
+    svg.append(
+      s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: '#1b120a', 'stroke-width': 21, 'stroke-linecap': 'round', opacity: 0.55, 'pointer-events': 'none' }),
+      s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: '#ffffff', 'stroke-width': 17, 'stroke-linecap': 'round', class: 'recent-mark', 'pointer-events': 'none' }),
+    );
+  }
+
   // 도둑
   {
     const hex = B.hexes[game.robber];
@@ -458,6 +512,16 @@ function renderBoard() {
     svg.append(piece);
   }
 
+  // 방금 놓인 마을·도시 둘레에 고리
+  for (const vk of recent.verts) {
+    if (!game.buildings[vk]) continue;
+    const [x, y] = P(B.vertices[vk]);
+    svg.append(
+      s('circle', { cx: x, cy: y - 3, r: 27, fill: 'none', stroke: '#1b120a', 'stroke-width': 6.5, 'pointer-events': 'none' }),
+      s('circle', { cx: x, cy: y - 3, r: 27, fill: 'none', stroke: '#ffffff', 'stroke-width': 3.5, class: 'recent-mark', 'pointer-events': 'none' }),
+    );
+  }
+
   // 누를 수 있는 곳
   for (const hid of hot.hx || []) {
     const hex = B.hexes[hid];
@@ -483,9 +547,15 @@ function renderBoard() {
       s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'transparent', 'stroke-width': 22, 'stroke-linecap': 'round', class: 'hot', onclick: () => hot.onE(ek) }),
     );
   }
+  const bestPips = Math.max(0, ...(hot.v || []).map(vertexPips));
   for (const vk of hot.v || []) {
     const [x, y] = P(B.vertices[vk]);
-    svg.append(s('circle', { cx: x, cy: y, r: 12, fill: 'rgba(255,235,59,0.6)', stroke: '#fff', 'stroke-width': 2, 'stroke-dasharray': '4 3', class: 'hot', onclick: () => hot.onV(vk) }));
+    // 마을 자리에는 생산력(확률 점 합계)을 적는다. 가장 좋은 자리는 주황 테두리.
+    const showPips = game.phase === 'setupSettlement' || mode === 'settlement';
+    const pips = showPips ? vertexPips(vk) : 0;
+    const best = showPips && pips === bestPips;
+    svg.append(s('circle', { cx: x, cy: y, r: showPips ? 13 : 12, fill: showPips ? '#fff6c2' : 'rgba(255,235,59,0.6)', stroke: best ? '#ff6a00' : showPips ? '#1b120a' : '#fff', 'stroke-width': best ? 3.5 : 2, 'stroke-dasharray': showPips ? null : '4 3', class: 'hot', onclick: () => hot.onV(vk) }));
+    if (showPips) svg.append(s('text', { x, y: y + 4.5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: best ? '#c2410c' : '#1b120a', 'pointer-events': 'none' }, pips));
   }
 }
 
@@ -605,7 +675,7 @@ function renderSide() {
         g.armyHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, '⚔️ 최대기사단 +2') : null,
         h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `${vp}점`),
         h('div', { class: 'vpbar' }, h('i', { style: `width:${Math.min(100, (vp / g.targetVP) * 100)}%;background:${color}` })),
-        h('span', { class: 'sub' }, `손패 ${g.cards(i)} · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 섬 점수 ${pl.specialVP}` : `도로 ${pl.longestRoad}`}`),
+        h('span', { class: 'sub' }, g.cards(i) > 7 ? h('b', { class: 'warn', title: '7이 나오면 절반을 버립니다' }, `⚠ 손패 ${g.cards(i)}`) : `손패 ${g.cards(i)}`, ` · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 섬 점수 ${pl.specialVP}` : `도로 ${pl.longestRoad}`}`),
         says ? h('div', { class: 'bubble' }, says) : null,
       );
     }),
@@ -637,8 +707,10 @@ function renderSide() {
     ),
     h('div', { class: 'hand' }, RES.map((r) =>
       h('div', { class: `rcard r-${r}` + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} · 은행 ${g.tradeRatio(ME, r)}:1` },
-        h('b', {}, me.res[r]), h('span', { class: 'ico' }, RES_ICON[r]), h('small', {}, RES_KO[r])),
+        h('b', {}, me.res[r]), h('span', { class: 'ico' }, RES_ICON[r]), h('small', {}, RES_KO[r]),
+        h('em', { class: g.tradeRatio(ME, r) < 4 ? 'good' : '' }, `${g.tradeRatio(ME, r)}:1`)),
     )),
+    myNumbers(),
     h('div', { class: 'pieces' }, `남은 말 · 도로 ${me.pieces.road} · 마을 ${me.pieces.settlement} · 도시 ${me.pieces.city}${g.variant === 'seafarers' ? ` · 배 ${me.pieces.ship}` : ''}`),
     h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
@@ -654,7 +726,7 @@ function renderSide() {
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기'),
+      h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기', h('small', { class: 'key' }, '스페이스')),
       build('🛣️ 도로', 'road', COSTS.road, inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length > 0),
       g.variant === 'seafarers' ? build('⛵ 배', 'ship', COSTS.ship, inMain && g.can(ME, COSTS.ship) && g.legalShips(ME).length > 0) : null,
       build('🏠 마을', 'settlement', COSTS.settlement, inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length > 0),
@@ -668,6 +740,31 @@ function renderSide() {
   );
 
   side.replaceChildren(players, hand, actions);
+}
+
+// 내 마을·도시가 어떤 숫자에서 무엇을 받는지 한 줄로 보여 준다
+function myNumbers() {
+  const g = game;
+  const byNum = new Map();
+  for (const [vk, b] of Object.entries(g.buildings)) {
+    if (b.owner !== ME) continue;
+    for (const id of g.board.vertices[vk].hexes) {
+      const hex = g.board.hexes[id];
+      if (!hex.num || hex.terrain === 'sea' || hex.terrain === 'desert') continue;
+      const icon = hex.res ? RES_ICON[hex.res] : '💰';
+      const slot = byNum.get(hex.num) || { icons: '', blocked: true };
+      slot.icons += icon.repeat(b.type === 'city' ? 2 : 1);
+      if (id !== g.robber) slot.blocked = false;
+      byNum.set(hex.num, slot);
+    }
+  }
+  if (!byNum.size || spectate) return null;
+  return h('div', { class: 'mynums' },
+    h('span', { class: 'sub' }, '내 숫자'),
+    [...byNum.entries()].sort((a, b) => a[0] - b[0]).map(([num, slot]) =>
+      h('span', { class: 'mynum' + (slot.blocked ? ' blocked' : '') + (g.dice && g.dice[0] + g.dice[1] === num ? ' hit' : ''), title: slot.blocked ? '도둑이 막고 있습니다' : '' },
+        h('b', { class: num === 6 || num === 8 ? 'red' : '' }, num), slot.icons)),
+  );
 }
 
 // ------------------------------------------------------------ 도둑
@@ -1068,6 +1165,19 @@ function audioReady() {
 }
 // 브라우저는 사용자가 한 번 누른 뒤에만 소리를 허용한다.
 document.addEventListener('pointerdown', () => { audioReady(); }, { passive: true });
+// 단축키: 스페이스 = 주사위 굴리기, Esc = 건설 고르기 취소
+document.addEventListener('keydown', (ev) => {
+  if (!game || spectate || modalKind || ev.repeat) return;
+  if (ev.target instanceof HTMLElement && ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName)) return;
+  if (ev.code === 'Space' && game.phase === 'roll' && game.waitingFor() === ME) {
+    ev.preventDefault();
+    act(() => game.roll(ME));
+  } else if (ev.key === 'Escape' && mode) {
+    mode = null;
+    selectedShip = null;
+    render();
+  }
+});
 
 function tone(freq, at, dur, type = 'sine', vol = 0.07) {
   const osc = actx.createOscillator();

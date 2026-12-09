@@ -212,3 +212,18 @@ button.info { padding: 2px 8px; font-size: 11px; border-radius: 999px; border-bo
 .pl.got { animation: pl-got 0.6s ease-out; }
 @keyframes pl-got { 0% { background: #ffe27a; transform: scale(1.03); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { #board .lit-edge, #board .lit-token, .pl.got { animation: none; } }
+
+/* 플레이 보조 표시 */
+#board .recent-mark { animation: recent-mark 0.9s ease-in-out infinite alternate; }
+@keyframes recent-mark { from { opacity: 1; } to { opacity: 0.35; } }
+.pl .warn { color: #b3261e; }
+.rcard em { font-style: normal; font-size: 10px; font-weight: 700; color: #5c4a2c; line-height: 1; }
+.rcard em.good { padding: 1px 5px; border-radius: 999px; background: #2f7a45; color: #fff; }
+.mynums { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; margin-top: 6px; font-size: 12px; }
+.mynum { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px 2px 3px; border-radius: 999px; background: #fffaf0; border: 1px solid #b89c66; }
+.mynum b { min-width: 19px; height: 19px; display: grid; place-items: center; border-radius: 50%; background: #f3e3b5; border: 1px solid #6a4a2f; font-size: 11px; }
+.mynum b.red { color: #c62828; }
+.mynum.blocked { opacity: 0.45; text-decoration: line-through; }
+.mynum.hit { border-color: #ff7a1a; box-shadow: 0 0 0 2px #ff7a1a; }
+button .key { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(0, 0, 0, 0.22); }
+@media (prefers-reduced-motion: reduce) { #board .recent-mark { animation: none; } }
