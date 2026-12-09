@@ -227,3 +227,9 @@ button.info { padding: 2px 8px; font-size: 11px; border-radius: 999px; border-bo
 .mynum.hit { border-color: #ff7a1a; box-shadow: 0 0 0 2px #ff7a1a; }
 button .key { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(0, 0, 0, 0.22); }
 @media (prefers-reduced-motion: reduce) { #board .recent-mark { animation: none; } }
+
+/* 설명 말풍선: 마우스를 올리거나 눌러서 초점이 가면 플레이어 칸 아래에 뜬다 */
+.pl { position: relative; }
+.tip { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; outline: none; }
+.award.tip { text-decoration: none; }
+.tip:hover::after, .tip:focus::after { content: attr(data-tip); position: absolute; left: 6px; right: 6px; top: calc(100% - 2px); z-index: 30; padding: 9px 11px; border-radius: 8px; background: #2c2014; color: #fff6e0; font-size: 12px; font-weight: 500; line-height: 1.55; white-space: pre-line; text-align: left; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); pointer-events: none; }

@@ -666,6 +666,11 @@ function renderLiveLog() {
   list.scrollTop = list.scrollHeight;
 }
 
+// 점수 카드 설명 (마우스를 올리거나 누르면 보인다)
+const ROAD_TIP = '최장도로 (승점 +2)\n끊기지 않고 이어진 도로가 5칸 이상이고, 가장 긴 사람이 갖습니다.\n더 긴 길을 만든 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n길 중간에 상대 마을·도시가 서면 거기서 끊깁니다.\n숫자는 지금 가장 길게 이어진 칸 수입니다.';
+const ROUTE_TIP = '최장교역로 (승점 +2)\n도로와 배를 합쳐 끊기지 않고 5칸 이상 이어지고, 가장 긴 사람이 갖습니다.\n도로와 배는 내 마을·도시가 있는 곳에서만 이어집니다.\n더 긴 길을 만든 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n길 중간에 상대 마을·도시가 서면 거기서 끊깁니다.\n숫자는 지금 가장 길게 이어진 칸 수입니다.';
+const ARMY_TIP = '최대기사단 (승점 +2)\n기사 카드를 3장 이상 쓰고, 가장 많이 쓴 사람이 갖습니다.\n더 많이 쓴 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n숫자는 지금까지 쓴 기사 카드 수입니다.';
+
 function renderSide() {
   const g = game;
   const side = $('#side');
@@ -679,6 +684,7 @@ function renderSide() {
   };
 
   // 플레이어
+  const roadTip = g.variant === 'seafarers' ? ROUTE_TIP : ROAD_TIP;
   const players = h(
     'div',
     { class: 'card' },
@@ -697,11 +703,14 @@ function renderSide() {
         h('span', { class: 'avatar', style: `border-color:${color}` }, pl.avatar || '🙂'),
         h('b', {}, pl.name),
         pl.isAI ? h('span', { class: 'lv' }, LEVEL_KO[pl.level] || '') : null,
-        g.longestHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
-        g.armyHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, '⚔️ 최대기사단 +2') : null,
+        g.longestHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
+        g.armyHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': ARMY_TIP }, '⚔️ 최대기사단 +2') : null,
         h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `${vp}점`),
         h('div', { class: 'vpbar' }, h('i', { style: `width:${Math.min(100, (vp / g.targetVP) * 100)}%;background:${color}` })),
-        h('span', { class: 'sub' }, g.cards(i) > 7 ? h('b', { class: 'warn', title: '7이 나오면 절반을 버립니다' }, `⚠ 손패 ${g.cards(i)}`) : `손패 ${g.cards(i)}`, ` · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 섬 점수 ${pl.specialVP}` : `도로 ${pl.longestRoad}`}`),
+        h('span', { class: 'sub' }, g.cards(i) > 7 ? h('b', { class: 'warn', title: '7이 나오면 절반을 버립니다' }, `⚠ 손패 ${g.cards(i)}`) : `손패 ${g.cards(i)}`, ` · 발전카드 ${pl.dev.length} · `,
+          h('span', { class: 'tip', tabindex: 0, 'data-tip': ARMY_TIP }, `기사 ${pl.knights}`), ' · ',
+          h('span', { class: 'tip', tabindex: 0, 'data-tip': roadTip }, `${g.variant === 'seafarers' ? '교역로' : '도로'} ${pl.longestRoad}`),
+          g.variant === 'seafarers' ? ` · 섬 점수 ${pl.specialVP}` : ''),
         says ? h('div', { class: 'bubble' }, says) : null,
       );
     }),
