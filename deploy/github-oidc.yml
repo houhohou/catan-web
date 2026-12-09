@@ -1,0 +1,54 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Least-privilege GitHub OIDC role for catan-web deployment through SSM
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - Key: Application
+          Value: catan-web
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: catan-github-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:houhohou/catan-web:ref:refs/heads/main
+      Policies:
+        - PolicyName: deploy-only-catan-instance
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: RunDeploymentOnOneInstance
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - arn:aws:ssm:us-east-1::document/AWS-RunShellScript
+                  - arn:aws:ec2:us-east-1:442027455733:instance/i-0aef233df5e5666f0
+              - Sid: ReadDeploymentResult
+                Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+      Tags:
+        - Key: Application
+          Value: catan-web
+
+Outputs:
+  DeployRoleArn:
+    Value: !GetAtt GitHubDeployRole.Arn
+  GitHubSubject:
+    Value: repo:houhohou/catan-web:ref:refs/heads/main
