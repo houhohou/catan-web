@@ -41,6 +41,11 @@ let selectedShip = null;
 let seen = null; // 직전 화면 상태. 바뀐 부분에만 효과(주사위, 소리, 말풍선)를 낸다.
 let built = null; // 직전 화면의 말 목록. 새로 놓인 말을 찾는 데 쓴다.
 let recent = { edges: [], verts: [] }; // 가장 최근에 놓인 말 (보드에 고리로 표시)
+// 주사위 강조: 굴린 직후 잠깐만 크게 보여 주고, 그 뒤에는 작은 고리만 남긴다 (건설할 때 보드를 가리지 않게)
+const LIT_MS = 2600;
+let litRoll = null; // 강조를 시작한 굴림 번호
+let litUntil = 0;
+let litTimer = null;
 let chat = null; // { who, text, until }
 
 const SAVE_KEY = 'catan-save-v1';
@@ -85,6 +90,9 @@ function enterGame() {
   seen = null;
   built = null;
   recent = { edges: [], verts: [] };
+  litRoll = null;
+  litUntil = 0;
+  clearTimeout(litTimer);
   chat = null;
   closeModal();
   $('#start').hidden = true;
@@ -218,7 +226,17 @@ function render() {
   if (!game) return;
   if (mode && (game.phase !== 'main' || game.waitingFor() !== ME)) mode = null;
   trackRecent();
-  renderBoard();
+  // 새로 굴렸을 때만 큰 강조를 켠다. 이어하기로 들어온 첫 화면에서는 켜지 않는다.
+  let litFresh = false;
+  if (litRoll === null) litRoll = game.rollCount;
+  else if (game.rollCount !== litRoll) {
+    litRoll = game.rollCount;
+    litUntil = Date.now() + LIT_MS;
+    litFresh = true;
+    clearTimeout(litTimer);
+    litTimer = setTimeout(render, LIT_MS + 50);
+  }
+  renderBoard(litFresh);
   effects();
   renderSide();
   renderBanner();
@@ -289,7 +307,7 @@ function hotspots() {
   }
 }
 
-function renderBoard() {
+function renderBoard(litFresh = false) {
   const svg = $('#board');
   svg.replaceChildren();
   const B = game.board;
@@ -389,13 +407,21 @@ function renderBoard() {
   if (game.dice && game.lastProduction) {
     const lit = new Set(game.lastProduction.hexes);
     const ptsOf = (hex) => hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
+    // 굴린 직후에만 크게 강조한다. 건설·이동 자리를 고르는 중에는 바로 끈다.
+    const strong = Date.now() < litUntil && !mode && !Object.keys(hot).length;
+    if (!strong) {
+      for (const id of lit) {
+        const hex = B.hexes[id];
+        if (hex) svg.append(s('circle', { cx: hex.x * S, cy: hex.y * S + 4, r: 21, fill: 'none', stroke: '#ff7a1a', 'stroke-width': 3, 'pointer-events': 'none' }));
+      }
+    }
     // 나머지 타일은 어둡게 눌러서, 자원을 낸 타일만 밝게 남긴다
-    if (lit.size) {
+    if (strong && lit.size) {
       for (const hex of B.hexes) {
         if (!lit.has(hex.id)) svg.append(s('polygon', { points: ptsOf(hex), fill: 'rgba(18, 12, 6, 0.42)', 'pointer-events': 'none' }));
       }
     }
-    for (const id of lit) {
+    for (const id of strong ? lit : []) {
       const hex = B.hexes[id];
       if (!hex) continue;
       const cx = hex.x * S;
@@ -406,7 +432,7 @@ function renderBoard() {
         s('polygon', { points: ptsOf(hex), fill: 'none', stroke: '#1b120a', 'stroke-width': 10, 'stroke-linejoin': 'round', 'pointer-events': 'none' }),
         s('polygon', { points: ptsOf(hex), fill: 'none', stroke: '#ffffff', 'stroke-width': 5, 'stroke-linejoin': 'round', 'pointer-events': 'none', class: 'lit-edge' }),
         // 숫자 토큰을 크게 다시 그린다
-        s('g', { class: 'lit-token', 'pointer-events': 'none', style: `transform-origin:${cx}px ${cy}px` },
+        s('g', { class: litFresh ? 'lit-token' : null, 'pointer-events': 'none', style: `transform-origin:${cx}px ${cy}px` },
           s('circle', { cx, cy, r: 27, fill: '#1b120a' }),
           s('circle', { cx, cy, r: 24, fill: '#ff7a1a' }),
           s('circle', { cx, cy, r: 19.5, fill: '#fffbe8', stroke: '#1b120a', 'stroke-width': 1.5 }),
