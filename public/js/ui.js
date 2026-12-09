@@ -1,20 +1,11 @@
 import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand, iga } from './game.js';
 import { SeafarersGame } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
+import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
 
 const ME = 0;
 const S = 62; // 타일 크기(px)
 const SVGNS = 'http://www.w3.org/2000/svg';
-const TERRAIN = {
-  lumber: { color: '#4f8f48', ink: '#1f5a2b', accent: '#79b85f' },
-  wool: { color: '#a8cf6a', ink: '#547d34', accent: '#d9ec9a' },
-  grain: { color: '#edc94d', ink: '#9b7417', accent: '#ffe888' },
-  brick: { color: '#bd6545', ink: '#76351f', accent: '#df9270' },
-  ore: { color: '#8797a2', ink: '#4d5d68', accent: '#c2ccd2' },
-  desert: { color: '#e1cf98', ink: '#a38b52', accent: '#f5e8bd' },
-  sea: { color: '#3189ad', ink: '#176481', accent: '#77c6db' },
-  gold: { color: '#ddb540', ink: '#8f6814', accent: '#ffe37b' },
-};
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -40,131 +31,6 @@ const PLAYER_PALETTES = [
   { fill: '#ec8b24', dark: '#9c5312', light: '#ffc36c' },
   { fill: '#ece8df', dark: '#8c969c', light: '#ffffff' },
 ];
-
-function drawTerrainArt(svg, terrain, cx, cy) {
-  const t = TERRAIN[terrain];
-  const g = s('g', { class: `terrain-art terrain-${terrain}`, 'pointer-events': 'none' });
-  const path = (d, fill = 'none', stroke = t.ink, width = 1.7, attrs = {}) => s('path', { d, fill, stroke, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...attrs });
-  const tuft = (x, y, color = t.ink) => path(`M${x} ${y} q-4 -8 -7 -9 M${x} ${y} q0 -10 3 -13 M${x} ${y} q4 -7 8 -8`, 'none', color, 1.4, { opacity: 0.75 });
-
-  if (terrain === 'lumber') {
-    g.append(
-      path(`M${cx - 57} ${cy + 23} Q${cx - 30} ${cy + 5} ${cx - 3} ${cy + 22} T${cx + 57} ${cy + 17} L${cx + 57} ${cy + 38} L${cx - 57} ${cy + 38} Z`, '#3f7e43', 'none'),
-      path(`M${cx - 53} ${cy + 28} Q${cx - 20} ${cy + 12} ${cx + 4} ${cy + 29} T${cx + 54} ${cy + 25}`, 'none', '#86bd72', 2, { opacity: 0.8 }),
-    );
-    const tree = (x, y, scale, canopy) => {
-      g.append(
-        path(`M${x - 3 * scale} ${y + 4 * scale} L${x - 4 * scale} ${y + 28 * scale} L${x + 5 * scale} ${y + 28 * scale} L${x + 3 * scale} ${y + 3 * scale} Z`, '#70482d', '#46301f', 1.2),
-        path(`M${x} ${y + 10 * scale} L${x - 12 * scale} ${y - 3 * scale} M${x} ${y + 7 * scale} L${x + 11 * scale} ${y - 7 * scale}`, 'none', '#46301f', 1.3),
-        s('circle', { cx: x - 9 * scale, cy: y - 5 * scale, r: 12 * scale, fill: canopy, stroke: '#245d31', 'stroke-width': 1.5 }),
-        s('circle', { cx: x + 8 * scale, cy: y - 8 * scale, r: 13 * scale, fill: canopy, stroke: '#245d31', 'stroke-width': 1.5 }),
-        s('circle', { cx: x, cy: y - 17 * scale, r: 15 * scale, fill: canopy === '#5ca857' ? '#72ba64' : '#4f9a4b', stroke: '#245d31', 'stroke-width': 1.5 }),
-        path(`M${x - 8 * scale} ${y - 18 * scale} q8 -6 16 0`, 'none', '#9bd083', 1.4, { opacity: 0.8 }),
-      );
-    };
-    tree(cx - 31, cy - 10, 0.8, '#5ca857');
-    tree(cx + 29, cy - 8, 0.74, '#438d43');
-    tree(cx, cy - 20, 0.95, '#5ca857');
-    g.append(tuft(cx - 47, cy + 30), tuft(cx + 45, cy + 31));
-  } else if (terrain === 'wool') {
-    g.append(
-      path(`M${cx - 58} ${cy + 17} Q${cx - 28} ${cy - 2} ${cx + 2} ${cy + 17} T${cx + 58} ${cy + 8} L${cx + 58} ${cy + 39} L${cx - 58} ${cy + 39} Z`, '#8fbe58', 'none'),
-      path(`M${cx - 52} ${cy + 25} Q${cx - 16} ${cy + 7} ${cx + 15} ${cy + 26} T${cx + 55} ${cy + 18}`, 'none', '#c7df84', 2),
-    );
-    [-45, -14, 17, 48].forEach((x) => g.append(
-      s('line', { x1: cx + x, y1: cy - 28, x2: cx + x, y2: cy + 1, stroke: '#8b6a3e', 'stroke-width': 2.3 }),
-    ));
-    g.append(
-      s('line', { x1: cx - 49, y1: cy - 20, x2: cx + 52, y2: cy - 20, stroke: '#aa8652', 'stroke-width': 2 }),
-      s('line', { x1: cx - 49, y1: cy - 8, x2: cx + 52, y2: cy - 8, stroke: '#aa8652', 'stroke-width': 2 }),
-    );
-    const sheep = (x, y, scale, facing = 1) => {
-      const headX = x + 17 * scale * facing;
-      g.append(
-        s('circle', { cx: x - 10 * scale, cy: y, r: 10 * scale, fill: '#fff8e5', stroke: '#655c4c', 'stroke-width': 1.4 }),
-        s('circle', { cx: x, cy: y - 3 * scale, r: 12 * scale, fill: '#fff8e5', stroke: '#655c4c', 'stroke-width': 1.4 }),
-        s('circle', { cx: x + 10 * scale, cy: y, r: 10 * scale, fill: '#fff8e5', stroke: '#655c4c', 'stroke-width': 1.4 }),
-        s('ellipse', { cx: headX, cy: y + 1, rx: 7 * scale, ry: 8 * scale, fill: '#514b43', stroke: '#332f2a', 'stroke-width': 1 }),
-        s('path', { d: `M${headX - 4 * facing * scale} ${y - 6 * scale} l${-7 * facing * scale} -4 l${3 * facing * scale} 7`, fill: '#514b43', stroke: '#332f2a', 'stroke-width': 1 }),
-        s('circle', { cx: headX + 2.5 * facing * scale, cy: y - 1.5 * scale, r: 1.2 * scale, fill: '#fff' }),
-        s('line', { x1: x - 7 * scale, y1: y + 8 * scale, x2: x - 8 * scale, y2: y + 17 * scale, stroke: '#514b43', 'stroke-width': 2 }),
-        s('line', { x1: x + 7 * scale, y1: y + 8 * scale, x2: x + 8 * scale, y2: y + 17 * scale, stroke: '#514b43', 'stroke-width': 2 }),
-      );
-    };
-    sheep(cx - 27, cy + 14, 0.73, 1);
-    sheep(cx + 28, cy + 8, 0.68, -1);
-    g.append(tuft(cx, cy + 34), tuft(cx + 49, cy + 30));
-  } else if (terrain === 'grain') {
-    g.append(
-      path(`M${cx - 58} ${cy + 29} Q${cx - 25} ${cy + 5} ${cx + 8} ${cy + 25} T${cx + 58} ${cy + 16} L${cx + 58} ${cy + 40} L${cx - 58} ${cy + 40} Z`, '#d9a92e', 'none'),
-      path(`M${cx - 55} ${cy + 27} Q${cx - 20} ${cy + 8} ${cx + 12} ${cy + 27} T${cx + 55} ${cy + 19}`, 'none', '#fff09a', 1.8, { opacity: 0.75 }),
-    );
-    const wheat = (x, base, scale, lean = 0) => {
-      g.append(path(`M${x} ${base} Q${x + lean} ${base - 27 * scale} ${x + lean} ${base - 54 * scale}`, 'none', '#8e6517', 1.8));
-      for (let n = 0; n < 5; n++) {
-        const yy = base - (17 + n * 7) * scale;
-        const xx = x + lean * ((base - yy) / (54 * scale));
-        g.append(
-          s('ellipse', { cx: xx - 4.5 * scale, cy: yy, rx: 5 * scale, ry: 2.4 * scale, transform: `rotate(32 ${xx - 4.5 * scale} ${yy})`, fill: '#ffe58a', stroke: '#9b7417', 'stroke-width': 0.9 }),
-          s('ellipse', { cx: xx + 4.5 * scale, cy: yy + 2 * scale, rx: 5 * scale, ry: 2.4 * scale, transform: `rotate(-32 ${xx + 4.5 * scale} ${yy + 2 * scale})`, fill: '#f4c64f', stroke: '#9b7417', 'stroke-width': 0.9 }),
-        );
-      }
-    };
-    wheat(cx - 34, cy + 33, 0.8, 4);
-    wheat(cx - 12, cy + 36, 1, -2);
-    wheat(cx + 13, cy + 36, 0.95, 2);
-    wheat(cx + 36, cy + 33, 0.78, -4);
-    g.append(path(`M${cx - 43} ${cy + 31} Q${cx} ${cy + 19} ${cx + 45} ${cy + 31}`, 'none', '#9b7417', 1.6));
-  } else if (terrain === 'brick') {
-    g.append(
-      path(`M${cx - 56} ${cy - 3} L${cx - 39} ${cy - 28} L${cx - 7} ${cy - 20} L${cx + 12} ${cy - 33} L${cx + 50} ${cy - 16} L${cx + 57} ${cy + 37} L${cx - 57} ${cy + 37} Z`, '#a84f38', '#743522', 2),
-      path(`M${cx - 45} ${cy + 11} Q${cx - 19} ${cy - 5} ${cx + 3} ${cy + 7} T${cx + 48} ${cy + 1}`, 'none', '#e49a78', 2, { opacity: 0.8 }),
-    );
-    [[-38, -13, 28, 15], [-6, -10, 34, 17], [25, -4, 25, 15], [-47, 9, 31, 17], [-12, 12, 36, 18], [29, 15, 22, 16]].forEach(([x, y, w, h]) => {
-      g.append(
-        s('path', { d: `M${cx + x} ${cy + y + 3} Q${cx + x + 2} ${cy + y} ${cx + x + 6} ${cy + y} H${cx + x + w - 5} Q${cx + x + w} ${cy + y} ${cx + x + w} ${cy + y + 5} V${cy + y + h - 3} Q${cx + x + w - 2} ${cy + y + h} ${cx + x + w - 6} ${cy + y + h} H${cx + x + 4} Q${cx + x} ${cy + y + h} ${cx + x} ${cy + y + h - 4} Z`, fill: '#cf7555', stroke: '#70331f', 'stroke-width': 1.4 }),
-        path(`M${cx + x + 5} ${cy + y + 5} h${Math.max(8, w - 12)}`, 'none', '#efa98c', 1, { opacity: 0.8 }),
-      );
-    });
-  } else if (terrain === 'ore') {
-    g.append(
-      path(`M${cx - 59} ${cy + 36} L${cx - 25} ${cy - 28} L${cx - 4} ${cy + 2} L${cx + 20} ${cy - 39} L${cx + 58} ${cy + 36} Z`, '#65747e', '#40505a', 2.2),
-      path(`M${cx - 25} ${cy - 28} L${cx - 36} ${cy - 7} L${cx - 24} ${cy - 13} L${cx - 13} ${cy + 1}`, '#e9eef0', 'none'),
-      path(`M${cx + 20} ${cy - 39} L${cx + 7} ${cy - 14} L${cx + 21} ${cy - 21} L${cx + 33} ${cy - 4}`, '#f4f7f8', 'none'),
-      path(`M${cx - 58} ${cy + 36} Q${cx - 12} ${cy + 13} ${cx + 58} ${cy + 36}`, 'none', '#9eabb2', 2),
-      path(`M${cx - 14} ${cy + 35} Q${cx} ${cy + 10} ${cx + 14} ${cy + 35} Z`, '#29343b', '#1a2227', 1.5),
-      s('line', { x1: cx - 8, y1: cy + 27, x2: cx + 8, y2: cy + 27, stroke: '#b78b4f', 'stroke-width': 2 }),
-      s('circle', { cx: cx - 38, cy: cy + 25, r: 4, fill: '#bfc9ce', stroke: '#4d5d68', 'stroke-width': 1 }),
-      s('circle', { cx: cx + 41, cy: cy + 24, r: 5, fill: '#4d5d68', stroke: '#c2ccd2', 'stroke-width': 1 }),
-    );
-  } else if (terrain === 'desert') {
-    g.append(
-      s('circle', { cx: cx + 34, cy: cy - 28, r: 10, fill: '#f4c759', stroke: '#b4872c', 'stroke-width': 1.5 }),
-      path(`M${cx - 60} ${cy + 4} Q${cx - 25} ${cy - 25} ${cx + 9} ${cy + 2} T${cx + 62} ${cy - 4} L${cx + 62} ${cy + 40} L${cx - 62} ${cy + 40} Z`, '#d2b96f', '#a38b52', 1.8),
-      path(`M${cx - 58} ${cy + 27} Q${cx - 19} ${cy + 3} ${cx + 15} ${cy + 28} T${cx + 59} ${cy + 18}`, 'none', '#f5e8bd', 5, { opacity: 0.9 }),
-      path(`M${cx + 18} ${cy + 18} V${cy - 15} M${cx + 18} ${cy - 4} q-13 0 -13 -12 M${cx + 18} ${cy + 4} q12 0 12 -11`, 'none', '#4d7f45', 4, { 'stroke-linecap': 'round' }),
-      path(`M${cx - 40} ${cy + 21} q8 -5 16 0`, 'none', '#9f884f', 1.4),
-    );
-  } else if (terrain === 'gold') {
-    g.append(
-      path(`M${cx - 58} ${cy + 36} L${cx - 29} ${cy - 27} L${cx - 6} ${cy + 5} L${cx + 23} ${cy - 35} L${cx + 58} ${cy + 36} Z`, '#9d7420', '#6f4d0e', 2),
-      path(`M${cx - 13} ${cy + 36} Q${cx} ${cy + 8} ${cx + 15} ${cy + 36} Z`, '#3f321f', '#241c12', 1.5),
-      path(`M${cx - 39} ${cy + 15} L${cx - 28} ${cy + 4} L${cx - 18} ${cy + 12} L${cx - 7} ${cy - 1}`, 'none', '#ffd95e', 3),
-      path(`M${cx + 17} ${cy - 17} L${cx + 26} ${cy - 8} L${cx + 37} ${cy - 15}`, 'none', '#fff09a', 3),
-    );
-    [[-38, 27, 4], [31, 18, 5], [-17, -10, 3], [43, 31, 3]].forEach(([x, y, r]) => g.append(s('circle', { cx: cx + x, cy: cy + y, r, fill: '#ffd44f', stroke: '#8f6814', 'stroke-width': 1 })));
-    [[-45, -11], [3, -25], [43, -3]].forEach(([x, y]) => g.append(path(`M${cx + x} ${cy + y - 5} v10 M${cx + x - 5} ${cy + y} h10`, 'none', '#fff3a9', 2.2)));
-  } else if (terrain === 'sea') {
-    [-28, -8, 12, 32].forEach((y, i) => g.append(path(`M${cx - 50} ${cy + y} q10 -8 20 0 t20 0 t20 0 t20 0 t20 0`, 'none', i % 2 ? '#9fddeb' : '#63b6ce', i % 2 ? 2.4 : 1.7, { opacity: i % 2 ? 0.9 : 0.75 })));
-    g.append(
-      path(`M${cx - 38} ${cy - 22} q6 -6 12 0 q6 -6 12 0`, 'none', '#d5f2f5', 1.5, { opacity: 0.8 }),
-      path(`M${cx + 26} ${cy + 21} q8 -5 16 0 q-8 7 -16 0 Z`, '#1c6682', 'none'),
-      s('circle', { cx: cx + 38, cy: cy + 20, r: 1.2, fill: '#d5f2f5' }),
-    );
-  }
-
-  svg.append(g);
-}
 
 let game = null;
 let mode = null; // 'road' | 'settlement' | 'city' (내 차례에 짓기 위해 고른 것)
@@ -416,10 +282,11 @@ function renderBoard() {
     const a = ((60 * i - 30) * Math.PI) / 180;
     return `${cx + Math.cos(a) * radius},${cy + Math.sin(a) * radius}`;
   }).join(' ');
-  svg.append(s('defs', {}, s('clipPath', { id: 'hexclip' }, s('polygon', { points: hexAt(0, 0, S - 1.5) }))));
-  const drawArt = (terrain, cx, cy) => {
-    const art = s('g', { transform: `translate(${cx},${cy})`, 'clip-path': 'url(#hexclip)', 'pointer-events': 'none' });
-    drawTerrainArt(art, terrain, 0, 0);
+  svg.append(s('defs', {}, s('clipPath', { id: 'hexclip' }, s('polygon', { points: hexAt(0, 0, S - 1.5) })), artDefs()));
+  // 그림은 defs에 한 번만 그려 두고 타일마다 찍는다. 옆 타일과 달라 보이게 번갈아 좌우를 뒤집는다.
+  const drawArt = (terrain, cx, cy, flip = false) => {
+    const art = s('g', { transform: `translate(${cx},${cy})${flip ? ' scale(-1,1)' : ''}`, 'clip-path': 'url(#hexclip)', 'pointer-events': 'none', class: 'terrain-art' });
+    art.append(s('use', { href: `#art-${terrain}` }));
     svg.append(art);
   };
 
@@ -430,8 +297,8 @@ function renderBoard() {
         if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) !== 3) continue;
         const cx = Math.sqrt(3) * (q + r / 2) * S;
         const cy = 1.5 * r * S;
-        svg.append(s('polygon', { points: hexAt(cx, cy, S), fill: TERRAIN.sea.color, stroke: '#2a7ea2', 'stroke-width': 2, 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
-        drawArt('sea', cx, cy);
+        svg.append(s('polygon', { points: hexAt(cx, cy, S), fill: tileFill('sea'), stroke: '#2a7ea2', 'stroke-width': 2, 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
+        drawArt('sea', cx, cy, (q + r) % 2 !== 0);
       }
     }
   }
@@ -466,19 +333,18 @@ function renderBoard() {
 
   // 타일
   for (const hex of B.hexes) {
-    const t = TERRAIN[hex.terrain];
     const pts = hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
     const cx = hex.x * S;
     const cy = hex.y * S;
     svg.append(s('polygon', {
       points: pts,
-      fill: t.color,
-      stroke: '#f3e5bf',
-      'stroke-width': 3,
+      fill: tileFill(hex.terrain),
+      stroke: '#f1e2b6',
+      'stroke-width': 2.6,
       'stroke-linejoin': 'round',
       class: 'board-tile',
     }));
-    drawArt(hex.terrain, cx, cy);
+    drawArt(hex.terrain, cx, cy, hex.id % 2 === 1);
     if (hex.num) {
       const red = hex.num === 6 || hex.num === 8;
       svg.append(
@@ -537,19 +403,7 @@ function renderBoard() {
     const y1 = ay + (by - ay) * 0.12;
     const x2 = ax + (bx - ax) * 0.88;
     const y2 = ay + (by - ay) * 0.88;
-    const palette = PLAYER_PALETTES[owner];
-    const length = Math.hypot(x2 - x1, y2 - y1) || 1;
-    const nx = (-(y2 - y1) / length) * 4;
-    const ny = ((x2 - x1) / length) * 4;
-    svg.append(
-      s('line', { x1, y1, x2, y2, stroke: '#2c241c', 'stroke-width': 11, 'stroke-linecap': 'round' }),
-      s('line', { x1, y1, x2, y2, stroke: palette.fill, 'stroke-width': 7, 'stroke-linecap': 'round' }),
-    );
-    [0.28, 0.5, 0.72].forEach((t) => {
-      const x = x1 + (x2 - x1) * t;
-      const y = y1 + (y2 - y1) * t;
-      svg.append(s('line', { x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny, stroke: palette.dark, 'stroke-width': 1.6, 'stroke-linecap': 'round', opacity: 0.8 }));
-    });
+    drawRoad(svg, x1, y1, x2, y2, PLAYER_PALETTES[owner]);
   }
 
   // 배
@@ -581,23 +435,8 @@ function renderBoard() {
     const [x, y] = P(B.vertices[vk]);
     const palette = PLAYER_PALETTES[b.owner];
     const piece = s('g', { transform: `translate(${x},${y})`, class: `building-piece ${b.type}`, 'pointer-events': 'none' });
-    if (b.type === 'city') {
-      piece.append(
-        s('rect', { x: -15, y: -4, width: 29, height: 15, rx: 2, fill: palette.fill, stroke: palette.dark, 'stroke-width': 2 }),
-        s('polygon', { points: '-18,-4 -6,-15 7,-4', fill: palette.light, stroke: palette.dark, 'stroke-width': 2, 'stroke-linejoin': 'round' }),
-        s('rect', { x: 2, y: -17, width: 13, height: 28, rx: 2, fill: palette.fill, stroke: palette.dark, 'stroke-width': 2 }),
-        s('polygon', { points: '0,-17 8.5,-25 17,-17', fill: palette.light, stroke: palette.dark, 'stroke-width': 2, 'stroke-linejoin': 'round' }),
-        s('rect', { x: -10, y: 2, width: 6, height: 9, fill: '#5b3c28', stroke: palette.dark, 'stroke-width': 1 }),
-        s('rect', { x: 6, y: -10, width: 5, height: 6, fill: '#d8f1f4', stroke: palette.dark, 'stroke-width': 1 }),
-      );
-    } else {
-      piece.append(
-        s('rect', { x: -10, y: -3, width: 20, height: 14, rx: 2, fill: palette.fill, stroke: palette.dark, 'stroke-width': 2 }),
-        s('polygon', { points: '-13,-3 0,-15 13,-3', fill: palette.light, stroke: palette.dark, 'stroke-width': 2, 'stroke-linejoin': 'round' }),
-        s('rect', { x: -3, y: 3, width: 6, height: 8, fill: '#5b3c28', stroke: palette.dark, 'stroke-width': 1 }),
-        s('rect', { x: 5, y: 0, width: 4, height: 4, fill: '#d8f1f4', stroke: palette.dark, 'stroke-width': 0.9 }),
-      );
-    }
+    if (b.type === 'city') drawCity(piece, palette);
+    else drawSettlement(piece, palette);
     svg.append(piece);
   }
 
