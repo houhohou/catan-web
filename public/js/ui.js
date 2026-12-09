@@ -373,8 +373,8 @@ function renderSide() {
         { class: 'pl' + (live ? ' cur' : '') },
         h('span', { class: 'dot', style: `background:${pl.color}` }),
         h('b', {}, (live ? '▶ ' : '') + pl.name),
-        g.longestHolder === i ? h('span', { title: '가장 긴 도로' }, '🛣️') : null,
-        g.armyHolder === i ? h('span', { title: '최대 기사단' }, '⚔️') : null,
+        g.longestHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
+        g.armyHolder === i ? h('span', { class: 'award', title: '점수 카드 2점' }, '⚔️ 최대기사단 +2') : null,
         h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `승점 ${i === ME && !spectate ? g.totalVP(i) : g.publicVP(i)}`),
         h('span', { class: 'sub' }, `손패 ${g.cards(i)} · 발전카드 ${pl.dev.length} · 기사 ${pl.knights} · ${g.variant === 'seafarers' ? `교역로 ${pl.longestRoad} · 특별점수 ${pl.specialVP}` : `도로길이 ${pl.longestRoad}`}`),
       );

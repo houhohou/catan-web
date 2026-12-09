@@ -468,11 +468,7 @@ export class SeafarersGame extends Game {
     return best;
   }
   updateLongest() {
-    const before = this.longestHolder;
     super.updateLongest();
-    if (this.longestHolder !== before && this.longestHolder !== -1) {
-      this.say(`⛵ 바다 확장에서는 도로와 배를 합쳐 가장 긴 교역로를 계산합니다.`);
-    }
   }
   endTurn(p) {
     const result = super.endTurn(p);

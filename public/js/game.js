@@ -537,15 +537,20 @@ export class Game {
     const before = this.longestHolder;
     let holder = before;
     if (holder !== -1 && best >= 5 && lens[holder] === best) {
-      // 유지
+      // 기존 보유자는 공동 1위가 되어도 카드를 지킨다.
     } else if (best >= 5) {
-      const c = lens.map((l, i) => (l === best ? i : -1)).filter((i) => i >= 0);
-      holder = c.length === 1 ? c[0] : -1;
+      const leaders = lens.map((l, i) => (l === best ? i : -1)).filter((i) => i >= 0);
+      holder = leaders.length === 1 ? leaders[0] : -1;
     } else {
       holder = -1;
     }
     this.longestHolder = holder;
-    if (holder !== before && holder !== -1) this.say(`🛣️ ${this.name(holder)}이(가) 가장 긴 도로를 차지했습니다. (${lens[holder]}칸)`);
+    if (holder === before) return;
+
+    const label = this.variant === 'seafarers' ? '가장 긴 교역로' : '가장 긴 도로';
+    if (before !== -1) this.say(`↩️ ${this.name(before)}이(가) ${label} 점수 카드(+2)를 잃었습니다.`);
+    if (holder !== -1) this.say(`🛣️ ${this.name(holder)}에게 ${label} 점수 카드(+2)가 넘어갔습니다. (${lens[holder]}칸)`);
+    else if (best >= 5) this.say(`${label}가 동점이라 점수 카드(+2)를 아무도 갖지 않습니다.`);
   }
   updateArmy(p) {
     const k = this.players[p].knights;

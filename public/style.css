@@ -59,6 +59,7 @@ button.info { padding: 3px 7px; font-size: 11px; border-radius: 999px; }
 .pl { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 6px; border-radius: 8px; font-size: 13px; }
 .pl.cur { background: var(--panel2); outline: 1px solid var(--accent); }
 .pl .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #000; }
+.pl .award { background: var(--panel2); color: var(--accent); border-radius: 999px; padding: 2px 6px; font-size: 10px; font-weight: 700; }
 .pl .vp { margin-left: auto; font-weight: 700; color: var(--accent); }
 .pl .sub { width: 100%; color: var(--muted); font-size: 12px; }
 .hand { display: flex; gap: 6px; flex-wrap: wrap; }

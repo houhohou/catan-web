@@ -146,4 +146,36 @@ t('도시: 마을 말이 돌아오고 승점 +1', () => {
   assert.deepEqual(g.invariants(), []);
 });
 
+t('가장 긴 도로 점수 카드는 추월한 사람에게 넘어간다', () => {
+  const g = new Game({ numPlayers: 3, rng: mulberry32(10), humans: [0] });
+  let lengths = [5, 4, 3];
+  g.roadLength = (p) => lengths[p];
+
+  g.updateLongest();
+  assert.equal(g.longestHolder, 0);
+  assert.equal(g.publicVP(0), 2);
+  assert.equal(g.publicVP(1), 0);
+
+  lengths = [5, 6, 3];
+  g.updateLongest();
+  assert.equal(g.longestHolder, 1);
+  assert.equal(g.publicVP(0), 0);
+  assert.equal(g.publicVP(1), 2);
+  assert.match(g.log.at(-1), /넘어갔습니다/);
+
+  lengths = [6, 6, 3];
+  g.updateLongest();
+  assert.equal(g.longestHolder, 1, '기존 보유자는 동점이면 카드를 유지한다');
+
+  lengths = [4, 5, 5];
+  g.updateLongest();
+  assert.equal(g.longestHolder, 1, '기존 보유자가 공동 1위면 카드를 유지한다');
+
+  lengths = [4, 5, 7];
+  g.updateLongest();
+  assert.equal(g.longestHolder, 2);
+  assert.equal(g.publicVP(1), 0);
+  assert.equal(g.publicVP(2), 2);
+});
+
 console.log('모든 규칙 테스트 통과');
