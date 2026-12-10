@@ -73,3 +73,54 @@ button.t { cursor: pointer; }
   .tlog { display: none; }
   .t { width: 36px; height: 50px; font-size: 20px; }
 }
+
+/* 자리 배치: 판을 가운데 두고 동서남북에 사람이 앉는다 */
+#tstage { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: ". n ." "w t e"; }
+#seat-n { grid-area: n; } #seat-w { grid-area: w; } #seat-e { grid-area: e; } #ttable { grid-area: t; }
+.tseat[hidden] { display: none; }
+.seat-in { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 14px; background: var(--paper); border: 3px solid var(--pc); box-shadow: 0 0 0 2px #2a1f16, 0 3px 0 rgba(0, 0, 0, 0.3); color: var(--ink); }
+.seat-in.cur { background: var(--paper-hi); box-shadow: 0 0 0 2px #2a1f16, 0 0 0 6px #ffd23f; }
+.seat-in .who { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.seat-in .face { flex: none; width: 48px; height: 48px; display: grid; place-items: center; font-size: 26px; border-radius: 50%; border: 4px solid var(--pc); background: #fffaf0; box-shadow: 0 0 0 1.5px #2a1f16; }
+.seat-in .id { min-width: 0; }
+.seat-in .name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.seat-in .name b { font-size: 15.5px; }
+.seat-in .lv { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; white-space: nowrap; }
+.seat-in .lv.me { background: var(--pc); color: #1b120a; border-color: #2a1f16; font-weight: 800; }
+.seat-in .state { font-size: 12px; color: var(--muted); }
+.seat-in .state.done { color: #2f7a45; font-weight: 700; }
+.seat-in .count { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 50px; padding: 4px 8px; border-radius: 10px; background: #2a1f16; color: #fff8e2; line-height: 1; }
+.seat-in .count b { font-size: 30px; font-weight: 900; }
+.seat-in .count small { margin-top: 2px; font-size: 10.5px; font-weight: 700; opacity: 0.85; }
+.seat-in .backs { display: flex; flex-wrap: wrap; gap: 3px; }
+.seat-in .backs .t { width: 22px; height: 30px; border-bottom-width: 3px; border-radius: 4px; }
+/* 북쪽: 가로로 길게, 가운데 정렬 */
+.tseat.n { display: flex; justify-content: center; }
+.tseat.n .seat-in { max-width: 100%; }
+.tseat.n .backs { flex-wrap: nowrap; }
+/* 서쪽·동쪽: 세로로 */
+.tseat.w, .tseat.e { width: 150px; display: flex; align-items: center; }
+.tseat.w .seat-in, .tseat.e .seat-in { width: 100%; flex-direction: column; text-align: center; gap: 9px; padding: 12px 8px; }
+.tseat.w .who, .tseat.e .who { flex-direction: column; gap: 6px; }
+.tseat.w .name, .tseat.e .name { justify-content: center; }
+.tseat.w .backs, .tseat.e .backs { justify-content: center; }
+/* 남쪽(나): 손 받침 왼쪽 */
+.rack-row { display: flex; align-items: stretch; gap: 12px; }
+.rack-row > .seat-in { flex: none; align-self: center; }
+.rack-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+/* 판: 묶음을 가운데로 모으고, 남은 타일 더미를 맨 위 가운데에 둔다 */
+#ttable { justify-content: center; }
+.poolpile { flex-basis: 100%; display: flex; justify-content: center; align-items: center; gap: 18px; padding: 4px 0 10px; }
+.poolpile .stack { position: relative; width: 62px; height: 60px; }
+.poolpile .stack .t { position: absolute; width: 38px; height: 52px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4); }
+.poolpile .num { display: flex; flex-direction: column; align-items: center; padding: 6px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); color: #f2f8ec; line-height: 1.1; }
+.poolpile .num b { font-size: 30px; font-weight: 900; }
+.poolpile .num small { font-size: 11.5px; font-weight: 700; opacity: 0.9; }
+#modal .tlog { max-height: 55vh; margin-bottom: 12px; }
+@media (max-width: 860px) {
+  #tstage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(260px, 1fr); grid-template-areas: "n" "w" "e" "t"; }
+  .tseat.w, .tseat.e { width: auto; }
+  .tseat.w .seat-in, .tseat.e .seat-in { flex-direction: row; text-align: left; }
+  .tseat.w .who, .tseat.e .who { flex-direction: row; }
+  .seat-in .backs { display: none; }
+}

@@ -370,6 +370,10 @@ function renderTable() {
   const sets = work ? work.table : game.table;
   const mine = new Set(placed());
   const fresh = new Set(!work && game.lastMove ? game.lastMove.added : []);
+  const pile = Math.min(6, Math.ceil(game.pool.length / 12));
+  const pool = h('div', { class: 'poolpile', title: '아직 아무도 뽑지 않은 타일입니다. 낼 것이 없으면 여기서 1개를 뽑습니다.' },
+    h('div', { class: 'stack' }, Array.from({ length: pile }, (_, k) => h('span', { class: 't back', style: `left:${k * 5}px;top:${-k * 3}px` }))),
+    h('div', { class: 'num' }, h('b', {}, game.pool.length), h('small', {}, '남은 타일')));
   const kids = sets.map((set, i) => {
     const c = checkSet(set);
     const order = c.ok ? c.order : [...set].sort((a, b) => (isJoker(a) - isJoker(b)) || numOf(a) - numOf(b) || colorOf(a) - colorOf(b));
@@ -388,12 +392,12 @@ function renderTable() {
   } else if (!sets.length) {
     kids.push(h('div', { class: 'empty-note' }, '아직 판에 놓인 타일이 없습니다.'));
   }
-  box.replaceChildren(...kids);
+  box.replaceChildren(pool, ...kids);
 }
 
 function renderRack() {
   const bar = $('#rackbar');
-  if (spectate) return bar.replaceChildren(h('div', { class: 'rack-top' }, h('span', { class: 'hint' }, '관전 중입니다.')));
+  if (spectate) return bar.replaceChildren(h('div', { class: 'rack-row' }, seatPanel(0), h('div', { class: 'rack-main' }, h('div', { class: 'rack-top' }, h('span', { class: 'hint' }, '관전 중입니다.')), h('div', { id: 'rack' }, game.players[0].rack.map(() => h('span', { class: 't back' }))))));
   const me = game.players[ME];
   const put = placed();
   let hint = '';
@@ -411,7 +415,7 @@ function renderRack() {
   }
   const sortBy = (fn) => () => { rackOrder.sort(fn); render(); };
   const shown = rackOrder.filter((id) => (work ? work.rack.includes(id) : true));
-  bar.replaceChildren(
+  bar.replaceChildren(h('div', { class: 'rack-row' }, seatPanel(ME), h('div', { class: 'rack-main' },
     h('div', { class: 'rack-top' },
       h('span', { class: `hint ${tone}` }, hint),
       h('button', { class: 'small', onclick: sortBy((a, b) => (isJoker(a) - isJoker(b)) || colorOf(a) - colorOf(b) || numOf(a) - numOf(b)) }, '색깔순'),
@@ -421,30 +425,49 @@ function renderRack() {
       h('button', { class: 'primary', disabled: !canPlay, onclick: () => act('playTurn', [work.table]) }, '내기 확정')),
     h('div', { id: 'rack', class: work && sel.size ? 'drop' : '', onclick: () => moveSel('rack'), ...dropZone('rack') },
       shown.map((id) => tileEl(id, { movable: !!work }))),
-  );
+  )));
   return undefined;
 }
 
-function renderSide() {
+// 내 자리는 남쪽(아래). 다음 사람부터 시계 방향으로 서(왼쪽) · 북(위) · 동(오른쪽)에 앉는다.
+const SEAT_DIRS = { 2: ['s', 'n'], 3: ['s', 'w', 'e'], 4: ['s', 'w', 'n', 'e'] };
+const dirOf = (i) => SEAT_DIRS[game.n][(i - ME + game.n) % game.n];
+
+// 한 사람의 자리: 얼굴, 이름, 남은 타일 수(큰 숫자), 그리고 그 수만큼 뒤집어 놓은 타일
+function seatPanel(i) {
   const g = game;
-  $('#tside').replaceChildren(
-    ...g.players.map((pl, i) => {
-      const mine = i === ME && !spectate;
-      const offline = net?.room?.seats[i] && !net.room.seats[i].online;
-      return h('div', { class: 'tplayer' + (g.phase === 'play' && g.current === i ? ' cur' : ''), style: `--pc:${PALETTE[i]}` },
-        h('div', { class: 'face' }, pl.avatar || '🙂'),
+  const pl = g.players[i];
+  const mine = i === ME && !spectate;
+  const offline = net?.room?.seats[i] && !net.room.seats[i].online;
+  const count = pl.rack.length;
+  return h('div', { class: 'seat-in' + (g.phase === 'play' && g.current === i ? ' cur' : ''), style: `--pc:${PALETTE[i]}`, title: `${pl.name}: 손에 타일 ${count}개` },
+    h('div', { class: 'who' },
+      h('div', { class: 'face' }, pl.avatar || '🙂'),
+      h('div', { class: 'id' },
         h('div', { class: 'name' },
           h('b', {}, pl.name),
           mine && pl.name !== '나' ? h('span', { class: 'lv me' }, '나') : null,
           pl.isAI ? h('span', { class: 'lv' }, `AI ${LEVEL_KO[pl.level] || ''}`) : null,
-          offline ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null),
-        h('div', { class: 'state' + (pl.melded ? ' done' : '') }, pl.melded ? '✔ 첫 등록 함' : `첫 등록 전 (${FIRST_MELD}점 필요)`),
-        h('div', { class: 'left', title: '손에 남은 타일 수' }, h('b', {}, pl.rack.length), h('small', {}, '개')));
-    }),
-    h('div', { class: 'pool', title: '아직 아무도 뽑지 않은 타일' }, h('span', { class: 't back' }), `남은 타일 ${g.pool.length}개`),
-    h('div', { class: 'tlog' }, g.log.slice(-40).map((line) => h('div', {}, line))),
-  );
-  const log = $('.tlog');
+          offline ? h('span', { class: 'lv' }, '끊김') : null),
+        h('div', { class: 'state' + (pl.melded ? ' done' : '') }, pl.melded ? '✔ 첫 등록 함' : '첫 등록 전'))),
+    h('div', { class: 'count' }, h('b', {}, count), h('small', {}, '개')),
+    mine ? null : h('div', { class: 'backs', 'aria-hidden': 'true' }, Array.from({ length: count }, () => h('span', { class: 't back' }))));
+}
+
+function renderSeats() {
+  for (const dir of ['w', 'n', 'e']) {
+    const box = $(`#seat-${dir}`);
+    const i = game.players.findIndex((_, k) => dirOf(k) === dir);
+    box.hidden = i < 0;
+    box.replaceChildren(...(i < 0 ? [] : [seatPanel(i)]));
+  }
+}
+
+function openLog() {
+  openModal('🧾 기록', (close) => h('div', {},
+    h('div', { class: 'tlog' }, game.log.map((line) => h('div', {}, line))),
+    h('button', { onclick: close }, '닫기')));
+  const log = $('#modal .tlog');
   log.scrollTop = log.scrollHeight;
 }
 
@@ -452,8 +475,9 @@ function bannerText() {
   const g = game;
   if (g.phase === 'gameOver') return `🏆 ${g.name(g.winner)} 승리!`;
   const lost = net?.status === 'offline' ? '⚠ 연결이 끊겼습니다. 다시 잇는 중… ' : '';
-  if (g.current === ME && !spectate) return `${lost}내 차례입니다. 타일을 내거나, 낼 것이 없으면 1개를 뽑으세요.`;
-  return `${lost}${g.name(g.current)}의 차례…`;
+  const last = g.log.length > 1 ? `  ·  방금: ${g.log[g.log.length - 1]}` : '';
+  if (g.current === ME && !spectate) return `${lost}내 차례입니다. 타일을 내거나, 낼 것이 없으면 1개를 뽑으세요.${last}`;
+  return `${lost}${g.name(g.current)}의 차례…${last}`;
 }
 
 function render() {
@@ -462,7 +486,7 @@ function render() {
   const banner = $('#banner');
   banner.textContent = bannerText();
   banner.classList.toggle('mine', myTurn());
-  renderSide();
+  renderSeats();
   renderTable();
   renderRack();
   autosave();
@@ -511,6 +535,7 @@ function openRules() {
 
 $('#btn-home').addEventListener('click', showStart);
 $('#btn-rules').addEventListener('click', openRules);
+$('#btn-log').addEventListener('click', () => { if (game) openLog(); });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && sel.size) {
     sel.clear();
