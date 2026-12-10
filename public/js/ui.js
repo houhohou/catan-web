@@ -459,6 +459,7 @@ function render() {
   renderBoard(litFresh);
   effects();
   renderSide();
+  renderSeats();
   renderBanner();
   renderCkHud();
   renderLiveLog();
@@ -492,14 +493,6 @@ function trackRecent() {
     else if (now.roll !== built.roll) recent = { edges: [], verts: [] };
   }
   built = now;
-}
-
-// 교차점의 생산력: 맞닿은 타일 숫자의 확률 점(●) 합계
-function vertexPips(vk) {
-  return game.board.vertices[vk].hexes.reduce((sum, id) => {
-    const hex = game.board.hexes[id];
-    return sum + (hex.num && hex.terrain !== 'sea' && hex.terrain !== 'desert' ? PIPS[hex.num] : 0);
-  }, 0);
 }
 
 function hotspots() {
@@ -569,12 +562,12 @@ function renderBoard(litFresh = false) {
   if (game.variant === 'seafarers') {
     const xs = B.hexes.map((hex) => hex.x * S);
     const ys = B.hexes.map((hex) => hex.y * S);
-    const pad = S * 1.7;
+    const pad = S * 2.15;
     const minX = Math.min(...xs) - pad;
     const minY = Math.min(...ys) - pad;
     svg.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) - Math.min(...xs) + pad * 2} ${Math.max(...ys) - Math.min(...ys) + pad * 2}`);
   } else {
-    svg.setAttribute('viewBox', '-390 -352 780 704');
+    svg.setAttribute('viewBox', '-425 -384 850 768');
   }
   const P = (v) => [v.x * S, v.y * S];
 
@@ -874,15 +867,9 @@ function renderBoard(litFresh = false) {
       s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'transparent', 'stroke-width': 22, 'stroke-linecap': 'round', class: 'hot', onclick: () => hot.onE(ek) }),
     );
   }
-  const bestPips = Math.max(0, ...(hot.v || []).map(vertexPips));
   for (const vk of hot.v || []) {
     const [x, y] = P(B.vertices[vk]);
-    // 마을 자리에는 생산력(확률 점 합계)을 적는다. 가장 좋은 자리는 주황 테두리.
-    const showPips = game.phase === 'setupSettlement' || mode === 'settlement';
-    const pips = showPips ? vertexPips(vk) : 0;
-    const best = showPips && pips === bestPips;
-    svg.append(s('circle', { cx: x, cy: y, r: showPips ? 13 : 12, fill: showPips ? '#fff6c2' : 'rgba(255,235,59,0.6)', stroke: best ? '#ff6a00' : showPips ? '#1b120a' : '#fff', 'stroke-width': best ? 3.5 : 2, 'stroke-dasharray': showPips ? null : '4 3', class: 'hot', onclick: () => hot.onV(vk) }));
-    if (showPips) svg.append(s('text', { x, y: y + 4.5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: best ? '#c2410c' : '#1b120a', 'pointer-events': 'none' }, pips));
+    svg.append(s('circle', { cx: x, cy: y, r: 12, fill: 'rgba(255,235,59,0.6)', stroke: '#fff', 'stroke-width': 2, 'stroke-dasharray': '4 3', class: 'hot', onclick: () => hot.onV(vk) }));
   }
 }
 
@@ -985,6 +972,54 @@ const ROAD_TIP = '최장도로 (승점 +2)\n끊기지 않고 이어진 도로가
 const ROUTE_TIP = '최장교역로 (승점 +2)\n도로와 배를 합쳐 끊기지 않고 5칸 이상 이어지고, 가장 긴 사람이 갖습니다.\n도로와 배는 내 마을·도시가 있는 곳에서만 이어집니다.\n더 긴 길을 만든 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n길 중간에 상대 마을·도시가 서면 거기서 끊깁니다.\n숫자는 지금 가장 길게 이어진 칸 수입니다.';
 const ARMY_TIP = '최대기사단 (승점 +2)\n기사 카드를 3장 이상 쓰고, 가장 많이 쓴 사람이 갖습니다.\n더 많이 쓴 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n숫자는 지금까지 쓴 기사 카드 수입니다.';
 
+// ------------------------------------------------------------ 플레이어 표시 (보드 네 귀퉁이)
+
+// 나는 왼쪽 아래. 그다음 사람부터 시계 방향으로 왼쪽 위, 오른쪽 위, 오른쪽 아래.
+const CORNERS = ['bl', 'tl', 'tr', 'br'];
+
+function renderSeats() {
+  const g = game;
+  const roadTip = g.variant === 'seafarers' ? ROUTE_TIP : ROAD_TIP;
+  $('#seats').replaceChildren(...g.players.map((pl, i) => {
+    const corner = CORNERS[(i - ME + g.n) % g.n];
+    const live = g.phase !== 'gameOver' && g.waitingFor() === i;
+    const mine = i === ME && !spectate;
+    const vp = mine ? g.totalVP(i) : g.publicVP(i);
+    const hand = g.cards(i);
+    const over = hand > (g.handLimit ? g.handLimit(i) : 7);
+    const says = chat && chat.who === i && Date.now() < chat.until ? chat.text : null;
+    const offline = net?.room?.seats[i] && !net.room.seats[i].online;
+    const ck = g.variant === 'ck';
+    const extras = [
+      g.longestHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣 최장도로 +2') : null,
+      g.armyHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': ARMY_TIP }, '⚔ 최대기사단 +2') : null,
+      ...(ck ? ckBadges(i) : []),
+      g.variant === 'seafarers' && pl.specialVP ? h('span', { class: 'award', title: '새 섬에 처음 정착한 점수' }, `🏝 섬 +${pl.specialVP}`) : null,
+    ].filter(Boolean);
+    return h('div', { class: `seat-badge ${corner}` + (live ? ' cur' : '') + (mine ? ' me' : ''), 'data-player': i, style: `--pc:${PLAYER_PALETTES[i].fill}` },
+      h('div', { class: 'face' }, pl.avatar || '🙂'),
+      h('div', { class: 'who' },
+        h('div', { class: 'name' },
+          h('b', {}, pl.name),
+          mine && pl.name !== '나' ? h('span', { class: 'lv me' }, '나') : null,
+          pl.isAI ? h('span', { class: 'lv' }, `AI ${LEVEL_KO[pl.level] || ''}`) : null,
+          offline ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null),
+        h('div', { class: 'counts' },
+          h('span', { class: 'cnt hand' + (over ? ' warn' : ''), title: over ? '손패가 한도를 넘었습니다. 7이 나오면 절반을 버립니다.' : '손에 든 카드 수' }, h('i', { class: 'cardico' }), hand),
+          ck
+            ? h('span', { class: 'cnt', title: '진보 카드' }, '📜', pl.progress.length)
+            : h('span', { class: 'cnt', title: '발전 카드' }, '🃏', pl.dev.length),
+          ck
+            ? h('span', { class: 'cnt tip', tabindex: 0, 'data-tip': CK_KNIGHT_TIP }, '♞', g.activeStrength(i))
+            : h('span', { class: 'cnt tip', tabindex: 0, 'data-tip': ARMY_TIP }, '♞', pl.knights),
+          h('span', { class: 'cnt tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵' : '🛣', pl.longestRoad))),
+      h('div', { class: 'score', title: mine ? '내 승점 (승점 카드 포함)' : '공개 승점' }, h('b', {}, vp), h('small', {}, '점')),
+      extras.length ? h('div', { class: 'extras' }, extras) : null,
+      says ? h('div', { class: 'bubble' }, says) : null,
+    );
+  }));
+}
+
 function renderSide() {
   const g = game;
   const side = $('#side');
@@ -996,42 +1031,6 @@ function renderSide() {
     mode = mode === m ? null : m;
     render();
   };
-
-  // 플레이어
-  const roadTip = g.variant === 'seafarers' ? ROUTE_TIP : ROAD_TIP;
-  const players = h(
-    'div',
-    { class: 'card' },
-    h('div', { class: 'card-title' },
-      h('h4', {}, `플레이어 · ${VARIANT_KO[g.variant] || ''}`),
-      h('span', { class: 'goal' }, `목표 ${g.targetVP}점`),
-    ),
-    g.players.map((pl, i) => {
-      const live = g.phase !== 'gameOver' && g.waitingFor() === i;
-      const vp = i === ME && !spectate ? g.totalVP(i) : g.publicVP(i);
-      const color = PLAYER_PALETTES[i].fill;
-      const says = chat && chat.who === i && Date.now() < chat.until ? chat.text : null;
-      return h(
-        'div',
-        { class: 'pl' + (live ? ' cur' : ''), 'data-player': i },
-        h('span', { class: 'avatar', style: `border-color:${color}` }, pl.avatar || '🙂'),
-        h('b', {}, net && i === ME ? `${pl.name} (나)` : pl.name),
-        net?.room?.seats[i] && !net.room.seats[i].online ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null,
-        pl.isAI ? h('span', { class: 'lv' }, LEVEL_KO[pl.level] || '') : null,
-        g.longestHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵ 최장교역로 +2' : '🛣️ 최장도로 +2') : null,
-        g.armyHolder === i ? h('span', { class: 'award tip', tabindex: 0, 'data-tip': ARMY_TIP }, '⚔️ 최대기사단 +2') : null,
-        ...(g.variant === 'ck' ? ckBadges(i) : []),
-        h('span', { class: 'vp', title: i === ME && !spectate ? '승점 카드 포함' : '공개 승점' }, `${vp}점`),
-        h('div', { class: 'vpbar' }, h('i', { style: `width:${Math.min(100, (vp / g.targetVP) * 100)}%;background:${color}` })),
-        h('span', { class: 'sub' }, g.cards(i) > (g.handLimit ? g.handLimit(i) : 7) ? h('b', { class: 'warn', title: '7이 나오면 절반을 버립니다' }, `⚠ 손패 ${g.cards(i)}`) : `손패 ${g.cards(i)}`, ...(g.variant === 'ck'
-            ? [` · 진보 ${pl.progress.length} · `, h('span', { class: 'tip', tabindex: 0, 'data-tip': CK_KNIGHT_TIP }, `기사력 ${g.activeStrength(i)}`), ' · ']
-            : [` · 발전카드 ${pl.dev.length} · `, h('span', { class: 'tip', tabindex: 0, 'data-tip': ARMY_TIP }, `기사 ${pl.knights}`), ' · ']),
-          h('span', { class: 'tip', tabindex: 0, 'data-tip': roadTip }, `${g.variant === 'seafarers' ? '교역로' : '도로'} ${pl.longestRoad}`),
-          g.variant === 'seafarers' ? ` · 섬 점수 ${pl.specialVP}` : ''),
-        says ? h('div', { class: 'bubble' }, says) : null,
-      );
-    }),
-  );
 
   // 내 손패
   const devTypes = ['knight', 'roadBuilding', 'yearOfPlenty', 'monopoly', 'victory'];
@@ -1055,6 +1054,7 @@ function renderSide() {
     { class: 'card' },
     h('div', { class: 'card-title' },
       h('h4', {}, spectate ? '관전 모드' : '내 손패'),
+      h('span', { class: 'goal' }, `${VARIANT_KO[g.variant] || ''} · 목표 ${g.targetVP}점`),
       g.variant === 'ck'
         ? h('button', { class: 'info', onclick: openCkHelp }, '규칙 설명')
         : h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
@@ -1119,7 +1119,7 @@ function renderSide() {
     ),
   );
 
-  side.replaceChildren(players, hand, actions);
+  side.replaceChildren(hand, actions);
 }
 
 // 내 마을·도시가 어떤 숫자에서 무엇을 받는지 한 줄로 보여 준다
@@ -1459,20 +1459,69 @@ function stepper(label, value, max, onChange) {
   );
 }
 
+// ------------------------------------------------------------ 거래 창
+
+const cardSum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+
+// 누구인지 보여 주는 이름표 (얼굴 + 이름, 테두리는 그 사람 색)
+function whoChip(i) {
+  const pl = game.players[i];
+  return h('span', { class: 'whochip', style: `border-color:${PLAYER_PALETTES[i].fill}` }, `${pl.avatar || '🙂'} ${pl.name}`);
+}
+
+// 카드 고르기 판: 카드를 누르면 1장 더하고, − 를 누르면 1장 뺀다
+function tiles(keys, counts, maxOf, onChange, noteOf = null) {
+  return h('div', { class: 'tiles' }, keys.map((r) => {
+    const n = counts[r] || 0;
+    const max = maxOf(r);
+    return h('div', { class: 'tile' + (n ? ' on' : '') + (max <= 0 && !n ? ' off' : '') },
+      h('button', { class: 'tile-main', disabled: n >= max, onclick: () => onChange(r, n + 1), title: `${CARD_KO[r]} 1장 더하기` },
+        h('span', { class: 'ico' }, CARD_ICON[r]), h('small', {}, CARD_KO[r]), noteOf ? h('em', {}, noteOf(r)) : null),
+      n ? h('b', { class: 'tile-n' }, n) : null,
+      n ? h('button', { class: 'tile-minus', onclick: () => onChange(r, n - 1), title: `${CARD_KO[r]} 1장 빼기` }, '−') : null);
+  }));
+}
+
+// 하나만 고르는 판 (은행 거래)
+function choiceTiles(keys, selected, disabledOf, noteOf, onPick) {
+  return h('div', { class: 'tiles' }, keys.map((r) =>
+    h('div', { class: 'tile' + (selected === r ? ' on' : '') + (disabledOf(r) ? ' off' : '') },
+      h('button', { class: 'tile-main', disabled: disabledOf(r), onclick: () => onPick(r) },
+        h('span', { class: 'ico' }, CARD_ICON[r]), h('small', {}, CARD_KO[r]), noteOf ? h('em', {}, noteOf(r)) : null))));
+}
+
+// 정해진 카드 묶음을 보여 주기만 한다
+function shownCards(cards) {
+  const keys = game.handKeys().filter((r) => cards[r] > 0);
+  if (!keys.length) return h('p', { class: 'sub' }, '없음');
+  return h('div', { class: 'tiles show' }, keys.map((r) =>
+    h('div', { class: 'tile on' },
+      h('div', { class: 'tile-main' }, h('span', { class: 'ico' }, CARD_ICON[r]), h('small', {}, CARD_KO[r])),
+      h('b', { class: 'tile-n' }, cards[r]))));
+}
+
+function tradeSummary(give, get) {
+  const ready = cardSum(give) && cardSum(get);
+  return h('p', { class: 'trade-sum' + (ready ? ' ready' : '') }, ready ? `${game.fmt(give)} 주고  →  ${game.fmt(get)} 받기` : '줄 카드와 받을 카드를 눌러 고르세요.');
+}
+
 function openAITrade() {
   const offer = game.pendingTrade;
+  const mine = game.players[ME].res;
+  const can = game.handKeys().every((r) => mine[r] >= (offer.get[r] || 0));
   openModal('ai-trade', `${game.name(offer.from)}의 거래 제안`, (close) =>
     h(
       'div',
       {},
+      h('p', { class: 'trade-from' }, whoChip(offer.from), ' 의 거래 제안입니다.'),
       h('div', { class: 'trade-offer' },
-        h('div', {}, h('b', {}, '상대가 주는 것'), h('p', {}, game.fmt(offer.give))),
+        h('div', { class: 'trade-side' }, h('b', {}, '내가 받는 것'), shownCards(offer.give)),
         h('div', { class: 'trade-arrow' }, '⇄'),
-        h('div', {}, h('b', {}, '상대가 원하는 것'), h('p', {}, game.fmt(offer.get))),
+        h('div', { class: 'trade-side' }, h('b', {}, '내가 주는 것'), shownCards(offer.get)),
       ),
-      h('p', { class: 'sub' }, '승낙하기 전에는 어떤 자원도 움직이지 않습니다.'),
+      can ? h('p', { class: 'sub' }, '승낙하기 전에는 어떤 카드도 움직이지 않습니다.') : h('p', { class: 'warn' }, '내 손패가 모자라 이대로는 승낙할 수 없습니다.'),
       h('div', { class: 'row' },
-        h('button', { class: 'primary', onclick: () => {
+        h('button', { class: 'primary', disabled: !can, onclick: () => {
           const r = game.respondTrade(ME, true);
           if (!r.ok) toast(r.error);
           finish(close);
@@ -1490,18 +1539,19 @@ function openCounterTrade(offer) {
   const get = Object.fromEntries(keys.map((r) => [r, offer.give[r] || 0]));
   openModal('counter-trade', `${game.name(offer.from)}에게 역제안`, (close, redraw) => {
     const myHand = game.players[ME].res;
-    const aiHand = game.players[offer.from].res;
-    const sum = (cards) => keys.reduce((total, r) => total + cards[r], 0);
+    const theirs = game.players[offer.from].res;
+    const set = (o) => (r, v) => { o[r] = v; redraw(); };
     return h(
       'div',
       {},
-      h('p', { class: 'sub' }, '수량을 바꿔 AI에게 새 조건을 제안합니다.'),
-      h('div', {}, '내가 줄 것'),
-      keys.filter((r) => myHand[r] > 0 || give[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${myHand[r]})`, give[r], myHand[r], (value) => { give[r] = value; redraw(); })),
-      h('div', { style: 'margin-top:8px' }, '내가 받을 것'),
-      keys.filter((r) => aiHand[r] > 0 || get[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]}`, get[r], aiHand[r], (value) => { get[r] = value; redraw(); })),
-      h('div', { class: 'row', style: 'margin-top:12px' },
-        h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
+      h('p', { class: 'trade-from' }, whoChip(offer.from), ' 에게 조건을 바꿔 다시 제안합니다.'),
+      h('b', {}, '내가 주는 것'),
+      tiles(keys, give, (r) => myHand[r], set(give), (r) => `보유 ${myHand[r]}`),
+      h('b', {}, '내가 받는 것'),
+      tiles(keys, get, (r) => (net ? 9 : theirs[r]), set(get)),
+      tradeSummary(give, get),
+      h('div', { class: 'row' },
+        h('button', { class: 'primary', disabled: !(cardSum(give) && cardSum(get)), onclick: () => {
           if (net) {
             const from = game.name(offer.from);
             close();
@@ -1513,12 +1563,76 @@ function openCounterTrade(offer) {
           if (!result.ok) return toast(result.error);
           toast(accepted ? `${iga(game.name(offer.from))} 역제안을 승낙했습니다.` : `${iga(game.name(offer.from))} 역제안을 거절했습니다.`);
           finish(close);
+          return undefined;
         } }, '역제안 보내기'),
         h('button', { onclick: () => { close(); openAITrade(); } }, '원래 제안'),
         h('button', { onclick: () => { game.respondTrade(ME, false); finish(close); } }, '거래 종료'),
       ),
     );
   }, false);
+}
+
+function openBankTrade() {
+  let give = null;
+  let get = null;
+  openModal('bank', '은행 / 항구 거래', (close, redraw) => {
+    const hand = game.players[ME].res;
+    const keys = game.handKeys();
+    const ratio = (r) => game.tradeRatio(ME, r);
+    return h(
+      'div',
+      {},
+      h('b', {}, '내가 주는 것'),
+      choiceTiles(keys, give, (r) => hand[r] < ratio(r), (r) => `${ratio(r)}:1 · 보유 ${hand[r]}`, (r) => { give = r; if (get === r) get = null; redraw(); }),
+      h('b', {}, '내가 받는 것'),
+      choiceTiles(keys.filter((r) => r !== give), get, (r) => !give || game.bank[r] < 1, null, (r) => { get = r; redraw(); }),
+      h('p', { class: 'trade-sum' + (give && get ? ' ready' : '') }, give && get ? `${CARD_ICON[give]}${ratio(give)} 주고  →  ${CARD_ICON[get]}1 받기` : '줄 카드와 받을 카드를 하나씩 고르세요.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'primary', disabled: !(give && get), onclick: () => {
+          const r = game.bankTrade(ME, give, get);
+          if (!r.ok) return toast(r.error);
+          finish(close);
+          return undefined;
+        } }, '거래'),
+        h('button', { onclick: close }, '닫기'),
+      ),
+    );
+  });
+}
+
+function openPlayerTrade() {
+  const keys = game.handKeys();
+  const give = Object.fromEntries(keys.map((r) => [r, 0]));
+  const get = Object.fromEntries(keys.map((r) => [r, 0]));
+  openModal('trade', '플레이어 거래 제안', (close, redraw) => {
+    const hand = game.players[ME].res;
+    const sum = cardSum;
+    const set = (o) => (r, v) => { o[r] = v; redraw(); };
+    return h(
+      'div',
+      {},
+      h('b', {}, '내가 주는 것'),
+      tiles(keys, give, (r) => hand[r], set(give), (r) => `보유 ${hand[r]}`),
+      h('b', {}, '내가 받는 것'),
+      tiles(keys, get, () => 9, set(get)),
+      tradeSummary(give, get),
+      h('div', { class: 'row' },
+        ...(net ? netTradeButtons(give, get, sum, close) : [
+          h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
+            const others = game.players.map((_, i) => i).filter((i) => i !== ME);
+            for (const q of others) {
+              if (aiEvaluateTrade(game, q, ME, give, get) && game.playerTrade(ME, q, give, get).ok) return finish(close);
+              game.say(`${iga(game.name(q))} 거래를 거절했습니다.`);
+            }
+            toast('모두 거절했습니다. 조건을 바꿔 보세요.');
+            render();
+            return undefined;
+          } }, '모두에게 제안'),
+        ]),
+        h('button', { onclick: close }, '닫기'),
+      ),
+    );
+  });
 }
 
 function openDevHelp(selected = null) {
@@ -1593,68 +1707,6 @@ function openDiscard() {
       } }, '버리기'),
     );
   }, false);
-}
-
-function openBankTrade() {
-  let give = null;
-  let get = null;
-  openModal('bank', '은행 / 항구 거래', (close, redraw) => {
-    const hand = game.players[ME].res;
-    const keys = game.handKeys();
-    return h(
-      'div',
-      {},
-      h('div', {}, '내가 줄 자원'),
-      h('div', { class: 'row' }, keys.map((r) => {
-        const ratio = game.tradeRatio(ME, r);
-        return h('button', { class: 'res-btn' + (give === r ? ' sel' : ''), disabled: hand[r] < ratio, onclick: () => { give = r; if (get === r) get = null; redraw(); } }, `${CARD_ICON[r]} ${CARD_KO[r]} ${ratio}:1`);
-      })),
-      h('div', {}, '받을 자원'),
-      h('div', { class: 'row' }, keys.filter((r) => r !== give).map((r) =>
-        h('button', { class: 'res-btn' + (get === r ? ' sel' : ''), disabled: !give || game.bank[r] < 1, onclick: () => { get = r; redraw(); } }, `${CARD_ICON[r]} ${CARD_KO[r]}`),
-      )),
-      h('div', { class: 'row' },
-        h('button', { class: 'primary', disabled: !(give && get), onclick: () => {
-          const r = game.bankTrade(ME, give, get);
-          if (!r.ok) return toast(r.error);
-          finish(close);
-        } }, '거래'),
-        h('button', { onclick: close }, '닫기'),
-      ),
-    );
-  });
-}
-
-function openPlayerTrade() {
-  const keys = game.handKeys();
-  const give = Object.fromEntries(keys.map((r) => [r, 0]));
-  const get = Object.fromEntries(keys.map((r) => [r, 0]));
-  openModal('trade', '플레이어 거래 제안', (close, redraw) => {
-    const hand = game.players[ME].res;
-    const sum = (o) => keys.reduce((a, r) => a + o[r], 0);
-    return h(
-      'div',
-      {},
-      h('div', {}, '내가 줄 것'),
-      keys.filter((r) => hand[r] > 0).map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]} (${hand[r]})`, give[r], hand[r], (v) => { give[r] = v; redraw(); })),
-      h('div', { style: 'margin-top:8px' }, '내가 받을 것'),
-      keys.map((r) => stepper(`${CARD_ICON[r]} ${CARD_KO[r]}`, get[r], 9, (v) => { get[r] = v; redraw(); })),
-      h('div', { class: 'row', style: 'margin-top:12px' },
-        ...(net ? netTradeButtons(give, get, sum, close) : [
-          h('button', { class: 'primary', disabled: !(sum(give) && sum(get)), onclick: () => {
-          const others = game.players.map((_, i) => i).filter((i) => i !== ME);
-          for (const q of others) {
-            if (aiEvaluateTrade(game, q, ME, give, get) && game.playerTrade(ME, q, give, get).ok) return finish(close);
-            game.say(`${iga(game.name(q))} 거래를 거절했습니다.`);
-          }
-          toast('모두 거절했습니다. 조건을 바꿔 보세요.');
-          render();
-        } }, '모두에게 제안'),
-        ]),
-        h('button', { onclick: close }, '닫기'),
-      ),
-    );
-  });
 }
 
 function openYearOfPlenty() {
@@ -1886,11 +1938,11 @@ function flyGains(list = null) {
   let order = 0;
   for (const gain of gains) {
     const hex = game.board.hexes[gain.hex];
-    const target = document.querySelector(`#side .pl[data-player="${Number(gain.player)}"]`);
+    const target = document.querySelector(`.seat-badge[data-player="${Number(gain.player)}"]`);
     if (!hex || !target) continue;
     const pt = new DOMPoint(hex.x * S, hex.y * S + 4).matrixTransform(ctm);
     const box = target.getBoundingClientRect();
-    const tx = box.left + 26;
+    const tx = box.left + 36;
     const ty = box.top + box.height / 2;
     const color = PLAYER_PALETTES[gain.player].fill;
     for (let k = 0; k < gain.n; k++) {
@@ -1910,7 +1962,7 @@ function flyGains(list = null) {
       );
       anim.onfinish = () => {
         chip.remove();
-        const now = document.querySelector(`#side .pl[data-player="${Number(gain.player)}"]`);
+        const now = document.querySelector(`.seat-badge[data-player="${Number(gain.player)}"]`);
         if (now) {
           now.classList.remove('got');
           void now.offsetWidth;
