@@ -1,7 +1,7 @@
 import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand, iga } from './game.js';
 import { SeafarersGame } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
-import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
+import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, KNIGHT_KO, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
 import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
 import { rich, iconAt } from './icons.js';
 import { api, openStream } from './net.js';
@@ -17,6 +17,7 @@ function make(ns, tag, attrs, kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'title' && !ns && !attrs.disabled) el.setAttribute('data-tip', String(v));
     else el.setAttribute(k, v === true ? '' : String(v));
   }
   for (const kid of kids.flat()) {
@@ -460,6 +461,7 @@ function render() {
   effects();
   renderSide();
   renderSeats();
+  refreshTip();
   renderBanner();
   renderCkHud();
   renderLiveLog();
@@ -612,7 +614,7 @@ function renderBoard(litFresh = false) {
     svg.append(
       s('line', { x1: ax, y1: ay, x2: lx, y2: ly, stroke: '#f0dfaa', 'stroke-width': 3, 'stroke-linecap': 'round' }),
       s('line', { x1: bx, y1: by, x2: lx, y2: ly, stroke: '#f0dfaa', 'stroke-width': 3, 'stroke-linecap': 'round' }),
-      s('circle', { cx: lx, cy: ly, r: 18, fill: '#f7e8b8', stroke: '#5e4425', 'stroke-width': 2.3 }),
+      s('circle', { cx: lx, cy: ly, r: 18, fill: '#f7e8b8', stroke: '#5e4425', 'stroke-width': 2.3, 'data-tip': port.type === 'any' ? '항구 3:1\n줄로 이어진 두 자리에 마을이나 도시를 지으면, 같은 자원 3장을 다른 자원 1장으로 바꿀 수 있습니다.' : `${RES_KO[port.type]} 항구 2:1\n줄로 이어진 두 자리에 마을이나 도시를 지으면, ${RES_KO[port.type]} 2장을 다른 자원 1장으로 바꿀 수 있습니다.` }),
       s('path', { d: `M${lx - 11} ${ly - 7} Q${lx} ${ly - 15} ${lx + 11} ${ly - 7}`, fill: 'none', stroke: '#fff8df', 'stroke-width': 2, 'stroke-linecap': 'round' }),
     );
     if (port.type === 'any') {
@@ -642,7 +644,7 @@ function renderBoard(litFresh = false) {
     if (hex.num) {
       const red = hex.num === 6 || hex.num === 8;
       svg.append(
-        s('circle', { cx, cy: cy + 4, r: 18, fill: '#f8e9bd', stroke: '#4d3820', 'stroke-width': 2.2 }),
+        s('circle', { cx, cy: cy + 4, r: 18, fill: '#f8e9bd', stroke: '#4d3820', 'stroke-width': 2.2, 'data-tip': `숫자 ${hex.num}\n주사위 합이 ${hex.num}이면 이 타일에 닿은 마을·도시가 ${hex.terrain === 'gold' ? '원하는 자원' : RES_KO[hex.res] || '자원'}을 받습니다.\n36번에 ${PIPS[hex.num]}번꼴로 나옵니다. 아래 점이 많을수록 자주 나옵니다.` }),
         s('circle', { cx, cy: cy + 4, r: 14.5, fill: 'none', stroke: '#b79b62', 'stroke-width': 1, 'stroke-dasharray': '2 3' }),
         s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, fill: red ? '#c62828' : '#21170d' }, hex.num),
         s('text', { x: cx, y: cy + 18, 'text-anchor': 'middle', 'font-size': 7, 'font-weight': 700, fill: red ? '#c62828' : '#4b371d' }, '•'.repeat(PIPS[hex.num])),
@@ -719,7 +721,7 @@ function renderBoard(litFresh = false) {
     const hex = B.hexes[game.robber];
     const rx = hex.x * S - 25;
     const ry = hex.y * S + 20;
-    svg.append(s('g', { class: 'robber-piece', 'pointer-events': 'none' },
+    svg.append(s('g', { class: 'robber-piece', 'data-tip': '도둑\n도둑이 선 타일은 자원을 내지 못합니다.\n7이 나오거나 기사를 쓰면 다른 타일로 옮기고, 그 타일에 닿은 상대의 카드 1장을 가져옵니다.' },
       s('circle', { cx: rx, cy: ry - 9, r: 6, fill: '#30343a', stroke: '#111', 'stroke-width': 1.5 }),
       s('path', { d: `M${rx - 9} ${ry + 13} Q${rx - 7} ${ry - 4} ${rx} ${ry - 4} Q${rx + 7} ${ry - 4} ${rx + 9} ${ry + 13} Z`, fill: '#42474f', stroke: '#111', 'stroke-width': 2, 'stroke-linejoin': 'round' }),
       s('circle', { cx: rx + 9, cy: ry + 4, r: 5, fill: '#8c693e', stroke: '#432f1b', 'stroke-width': 1.3 }),
@@ -731,7 +733,7 @@ function renderBoard(litFresh = false) {
     const hex = B.hexes[game.pirate];
     const px = hex.x * S;
     const py = hex.y * S;
-    svg.append(s('g', { class: 'pirate-piece', 'pointer-events': 'none' },
+    svg.append(s('g', { class: 'pirate-piece', 'data-tip': '해적\n해적이 있는 바다 둘레에는 배를 놓거나 옮길 수 없습니다.\n옮길 때 그 바다에 배가 있는 상대의 카드 1장을 가져옵니다.' },
       s('path', { d: `M${px - 19} ${py + 7} Q${px} ${py + 17} ${px + 19} ${py + 7} L${px + 14} ${py + 15} Q${px} ${py + 22} ${px - 14} ${py + 15} Z`, fill: '#28343c', stroke: '#101820', 'stroke-width': 2 }),
       s('line', { x1: px, y1: py + 8, x2: px, y2: py - 18, stroke: '#172027', 'stroke-width': 2.5 }),
       s('path', { d: `M${px + 1} ${py - 17} L${px + 16} ${py - 8} L${px + 1} ${py - 4} Z`, fill: '#f0e1b6', stroke: '#172027', 'stroke-width': 1.5 }),
@@ -819,7 +821,7 @@ function renderBoard(litFresh = false) {
   for (const [vk, k] of Object.entries(game.knights || {})) {
     const [x, y] = P(B.vertices[vk]);
     const pal = PLAYER_PALETTES[k.owner];
-    const piece = s('g', { transform: `translate(${x},${y})`, class: 'knight-piece', 'pointer-events': 'none' },
+    const piece = s('g', { transform: `translate(${x},${y})`, class: 'knight-piece', 'data-tip': `${game.name(k.owner)}의 ${KNIGHT_KO[k.level]} (힘 ${k.level})\n${k.active ? '깨어 있습니다. 야만인을 막는 힘에 들어갑니다.' : '잠들어 있습니다. 곡물 1장으로 깨워야 힘을 씁니다.'}\n위의 노란 점이 단계입니다.` },
       s('ellipse', { cx: 1, cy: 11, rx: 12, ry: 3.2, fill: '#000', opacity: 0.3 }),
       k.active ? s('circle', { cx: 0, cy: 0, r: 15.5, fill: 'none', stroke: '#ffd23f', 'stroke-width': 3 }) : null,
       s('circle', { cx: 0, cy: 0, r: 12, fill: k.active ? pal.fill : '#5d554b', stroke: '#2a1f16', 'stroke-width': 1.5 }),
@@ -972,6 +974,53 @@ const ROAD_TIP = '최장도로 (승점 +2)\n끊기지 않고 이어진 도로가
 const ROUTE_TIP = '최장교역로 (승점 +2)\n도로와 배를 합쳐 끊기지 않고 5칸 이상 이어지고, 가장 긴 사람이 갖습니다.\n도로와 배는 내 마을·도시가 있는 곳에서만 이어집니다.\n더 긴 길을 만든 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n길 중간에 상대 마을·도시가 서면 거기서 끊깁니다.\n숫자는 지금 가장 길게 이어진 칸 수입니다.';
 const ARMY_TIP = '최대기사단 (승점 +2)\n기사 카드를 3장 이상 쓰고, 가장 많이 쓴 사람이 갖습니다.\n더 많이 쓴 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n숫자는 지금까지 쓴 기사 카드 수입니다.';
 
+// ------------------------------------------------------------ 설명 말풍선
+// data-tip이 달린 것에 마우스를 올리거나 초점을 주면 그 옆에 설명을 띄운다.
+
+const tipBox = h('div', { id: 'tip', hidden: true, role: 'tooltip' });
+document.body.append(tipBox);
+let tipFor = null;
+let lastMouse = null;
+function showTip(el) {
+  const text = el.getAttribute('data-tip');
+  if (!text) return hideTip();
+  tipFor = el;
+  tipBox.replaceChildren(...rich(text));
+  tipBox.hidden = false;
+  const r = el.getBoundingClientRect();
+  const w = tipBox.offsetWidth;
+  const hh = tipBox.offsetHeight;
+  const x = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  const below = r.bottom + 8;
+  const y = below + hh > window.innerHeight - 8 ? Math.max(8, r.top - hh - 8) : below;
+  tipBox.style.left = `${Math.round(x)}px`;
+  tipBox.style.top = `${Math.round(y)}px`;
+  return undefined;
+}
+function hideTip() {
+  tipFor = null;
+  tipBox.hidden = true;
+}
+const tipTarget = (node) => (node instanceof Element ? node.closest('[data-tip]') : null);
+document.addEventListener('mouseover', (ev) => {
+  lastMouse = { x: ev.clientX, y: ev.clientY };
+  const el = tipTarget(ev.target);
+  if (!el) hideTip();
+  else if (el !== tipFor) showTip(el);
+});
+document.addEventListener('mousemove', (ev) => { lastMouse = { x: ev.clientX, y: ev.clientY }; }, { passive: true });
+document.addEventListener('mouseleave', hideTip);
+document.addEventListener('focusin', (ev) => { const el = tipTarget(ev.target); if (el) showTip(el); });
+document.addEventListener('focusout', hideTip);
+document.addEventListener('scroll', hideTip, { capture: true, passive: true });
+// 화면을 다시 그리면 가리키던 것이 새것으로 바뀐다. 마우스 자리에 있는 것으로 다시 띄운다.
+function refreshTip() {
+  if (!tipFor || tipFor.isConnected) return;
+  const el = lastMouse ? tipTarget(document.elementFromPoint(lastMouse.x, lastMouse.y)) : null;
+  if (el) showTip(el);
+  else hideTip();
+}
+
 // ------------------------------------------------------------ 플레이어 표시 (보드 네 귀퉁이)
 
 // 나는 왼쪽 아래. 그다음 사람부터 시계 방향으로 왼쪽 위, 오른쪽 위, 오른쪽 아래.
@@ -986,7 +1035,8 @@ function renderSeats() {
     const mine = i === ME && !spectate;
     const vp = mine ? g.totalVP(i) : g.publicVP(i);
     const hand = g.cards(i);
-    const over = hand > (g.handLimit ? g.handLimit(i) : 7);
+    const limit = g.handLimit ? g.handLimit(i) : 7;
+    const over = hand > limit;
     const says = chat && chat.who === i && Date.now() < chat.until ? chat.text : null;
     const offline = net?.room?.seats[i] && !net.room.seats[i].online;
     const ck = g.variant === 'ck';
@@ -997,7 +1047,7 @@ function renderSeats() {
       g.variant === 'seafarers' && pl.specialVP ? h('span', { class: 'award', title: '새 섬에 처음 정착한 점수' }, `🏝 섬 +${pl.specialVP}`) : null,
     ].filter(Boolean);
     return h('div', { class: `seat-badge ${corner}` + (live ? ' cur' : '') + (mine ? ' me' : ''), 'data-player': i, style: `--pc:${PLAYER_PALETTES[i].fill}` },
-      h('div', { class: 'face' }, pl.avatar || '🙂'),
+      h('div', { class: 'face', tabindex: 0, 'data-tip': `${pl.name}${mine ? ' (나)' : pl.isAI ? ` · AI ${LEVEL_KO[pl.level] || ''}` : ''}${live ? '\n지금 이 사람 차례입니다.' : ''}${offline ? '\n연결이 끊겨 AI가 대신 둘 수 있습니다.' : ''}` }, pl.avatar || '🙂'),
       h('div', { class: 'who' },
         h('div', { class: 'name' },
           h('b', {}, pl.name),
@@ -1005,15 +1055,15 @@ function renderSeats() {
           pl.isAI ? h('span', { class: 'lv' }, `AI ${LEVEL_KO[pl.level] || ''}`) : null,
           offline ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null),
         h('div', { class: 'counts' },
-          h('span', { class: 'cnt hand' + (over ? ' warn' : ''), title: over ? '손패가 한도를 넘었습니다. 7이 나오면 절반을 버립니다.' : '손에 든 카드 수' }, h('i', { class: 'cardico' }), hand),
+          h('span', { class: 'cnt hand' + (over ? ' warn' : ''), tabindex: 0, 'data-tip': `손패 ${hand}장\n손에 든 자원 카드 수입니다. 종류는 본인만 봅니다.\n7이 나오면 ${limit}장을 넘게 든 사람은 절반을 버립니다.${over ? '\n지금 한도를 넘었습니다.' : ''}` }, h('i', { class: 'cardico' }), hand),
           ck
-            ? h('span', { class: 'cnt', title: '진보 카드' }, '📜', pl.progress.length)
-            : h('span', { class: 'cnt', title: '발전 카드' }, '🃏', pl.dev.length),
+            ? h('span', { class: 'cnt', tabindex: 0, 'data-tip': `진보 카드 ${pl.progress.length}장\n아직 쓰지 않은 진보 카드입니다. 종류는 본인만 봅니다.\n4장까지 가질 수 있습니다.` }, '📜', pl.progress.length)
+            : h('span', { class: 'cnt', tabindex: 0, 'data-tip': `발전 카드 ${pl.dev.length}장\n아직 쓰지 않은 발전 카드입니다. 종류는 본인만 봅니다.\n승점 카드가 섞여 있을 수 있습니다.` }, '🃏', pl.dev.length),
           ck
-            ? h('span', { class: 'cnt tip', tabindex: 0, 'data-tip': CK_KNIGHT_TIP }, '♞', g.activeStrength(i))
-            : h('span', { class: 'cnt tip', tabindex: 0, 'data-tip': ARMY_TIP }, '♞', pl.knights),
-          h('span', { class: 'cnt tip', tabindex: 0, 'data-tip': roadTip }, g.variant === 'seafarers' ? '⛵' : '🛣', pl.longestRoad))),
-      h('div', { class: 'score', title: mine ? '내 승점 (승점 카드 포함)' : '공개 승점' }, h('b', {}, vp), h('small', {}, '점')),
+            ? h('span', { class: 'cnt', tabindex: 0, 'data-tip': `기사력 ${g.activeStrength(i)}\n${CK_KNIGHT_TIP.split('\n').slice(1).join('\n')}` }, '♞', g.activeStrength(i))
+            : h('span', { class: 'cnt', tabindex: 0, 'data-tip': `쓴 기사 카드 ${pl.knights}장\n${ARMY_TIP}` }, '♞', pl.knights),
+          h('span', { class: 'cnt', tabindex: 0, 'data-tip': `가장 길게 이어진 ${g.variant === 'seafarers' ? '교역로' : '도로'} ${pl.longestRoad}칸\n${roadTip}` }, g.variant === 'seafarers' ? '⛵' : '🛣', pl.longestRoad))),
+      h('div', { class: 'score', tabindex: 0, 'data-tip': `승점 ${vp}점 (목표 ${g.targetVP}점)\n${mine ? '내 승점 카드까지 더한 점수입니다.' : '공개된 점수입니다. 숨긴 승점 카드는 빠져 있습니다.'}\n마을 1점, 도시 2점, 점수 카드 2점씩.` }, h('b', {}, vp)),
       extras.length ? h('div', { class: 'extras' }, extras) : null,
       says ? h('div', { class: 'bubble' }, says) : null,
     );
@@ -1060,12 +1110,12 @@ function renderSide() {
         : h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
     ),
     h('div', { class: 'hand' }, RES.map((r) =>
-      h('div', { class: `rcard r-${r}` + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} · 은행 ${g.tradeRatio(ME, r)}:1` },
+      h('div', { class: `rcard r-${r}` + (me.res[r] ? '' : ' zero'), title: `${RES_KO[r]} ${me.res[r]}장\n은행·항구에서 ${RES_KO[r]} ${g.tradeRatio(ME, r)}장을 다른 카드 1장으로 바꿀 수 있습니다.` },
         h('b', {}, me.res[r]), h('span', { class: 'ico' }, RES_ICON[r]), h('small', {}, RES_KO[r]),
         h('em', { class: g.tradeRatio(ME, r) < 4 ? 'good' : '' }, `${g.tradeRatio(ME, r)}:1`)),
     )),
     g.variant === 'ck' ? h('div', { class: 'coms' }, COM.map((c) =>
-      h('span', { class: 'com' + (me.res[c] ? '' : ' zero'), title: `${COM_KO[c]} · 은행 ${g.tradeRatio(ME, c)}:1` }, `${COM_ICON[c]} ${COM_KO[c]}`, h('b', {}, me.res[c]),
+      h('span', { class: 'com' + (me.res[c] ? '' : ' zero'), title: `${COM_KO[c]} ${me.res[c]}장 (상품)\n도시 발전에 씁니다. 은행에서는 ${g.tradeRatio(ME, c)}장을 다른 카드 1장으로 바꿉니다.` }, `${COM_ICON[c]} ${COM_KO[c]}`, h('b', {}, me.res[c]),
         h('em', { class: g.tradeRatio(ME, c) < 4 ? 'good' : '' }, `${g.tradeRatio(ME, c)}:1`)))) : null,
     myNumbers(),
     h('div', { class: 'pieces' }, `남은 말 · 도로 ${me.pieces.road} · 마을 ${me.pieces.settlement} · 도시 ${me.pieces.city}${g.variant === 'seafarers' ? ` · 배 ${me.pieces.ship}` : ''}${g.variant === 'ck' ? ` · 기사 ${me.pieces.k1}/${me.pieces.k2}/${me.pieces.k3} · 성벽 ${me.pieces.wall} · 손패 한도 ${g.handLimit(ME)}` : ''}`),
@@ -1075,7 +1125,7 @@ function renderSide() {
   // 행동
   const cost = (c) => h('small', { class: 'cost' }, Object.entries(c).map(([r, n]) => RES_ICON[r].repeat(n)).join(''));
   const build = (label, m, c, enabled) =>
-    h('button', { class: [mode === m ? 'on' : '', enabled ? 'afford' : ''].join(' ').trim(), disabled: !enabled, onclick: toggle(m) }, h('span', {}, label), cost(c));
+    h('button', { class: [mode === m ? 'on' : '', enabled ? 'afford' : ''].join(' ').trim(), disabled: !enabled, onclick: toggle(m), title: `값: ${Object.entries(c).map(([r, n]) => `${RES_KO[r]} ${n}`).join(', ')}${enabled ? '\n누른 뒤 보드에서 자리를 고르세요.' : ''}` }, h('span', {}, label), cost(c));
   const canBuyDev = inMain && g.can(ME, COSTS.dev) && g.devDeck.length > 0;
   const pend = g.variant === 'ck' && myTurn && g.phase === 'pending' ? g.pendingInfo() : null;
   const ckActions = () => {
@@ -1142,7 +1192,7 @@ function myNumbers() {
   return h('div', { class: 'mynums' },
     h('span', { class: 'sub' }, '내 숫자'),
     [...byNum.entries()].sort((a, b) => a[0] - b[0]).map(([num, slot]) =>
-      h('span', { class: 'mynum' + (slot.blocked ? ' blocked' : '') + (g.dice && g.dice[0] + g.dice[1] === num ? ' hit' : ''), title: slot.blocked ? '도둑이 막고 있습니다' : '' },
+      h('span', { class: 'mynum' + (slot.blocked ? ' blocked' : '') + (g.dice && g.dice[0] + g.dice[1] === num ? ' hit' : ''), title: `주사위 ${num}이 나오면 받는 것${slot.blocked ? '\n지금은 도둑이 막고 있습니다.' : ''}` },
         h('b', { class: num === 6 || num === 8 ? 'red' : '' }, num), slot.icons)),
   );
 }
@@ -1156,7 +1206,7 @@ function ckBadges(i) {
   const pl = g.players[i];
   const metros = TRACKS.filter((t) => g.metro[t]?.owner === i);
   return [
-    h('span', { class: 'imps', title: '도시 발전 단계 (교역 · 정치 · 과학)' }, TRACKS.map((t) => h('i', { style: `background:${TRACK_COLOR[t]}` }, pl.imp[t]))),
+    h('span', { class: 'imps' }, TRACKS.map((t) => h('i', { style: `background:${TRACK_COLOR[t]}`, title: `${TRACK_KO[t]} 발전 ${pl.imp[t]}단계${pl.imp[t] ? ` 「${TRACK_LEVELS[t][pl.imp[t] - 1]}」` : ''}\n${TRACK_BONUS[t]}` }, pl.imp[t]))),
     metros.length ? h('span', { class: 'award', title: metros.map((t) => `${TRACK_KO[t]} 대도시`).join(', ') }, `🏛 대도시 +${metros.length * 2}`) : null,
     pl.defender ? h('span', { class: 'award', title: '카탄의 수호자' }, `🛡 수호자 +${pl.defender}`) : null,
     g.merchant?.owner === i ? h('span', { class: 'award', title: '상인이 있는 동안 승점 1점' }, '💰 상인 +1') : null,
@@ -1221,7 +1271,7 @@ function renderCkHud() {
     h('div', { class: 'hud-row ' + (safe ? 'safe' : 'risk') }, `도시 ${enemy} · 기사력 ${defense}`, h('b', {}, safe ? '막을 수 있음' : '위험')),
     g.attacks === 0 ? h('div', { class: 'hud-row quiet' }, '첫 습격 전에는 도둑이 멈춰 있습니다') : null,
   ].filter(Boolean));
-  hud.title = '야만인 배가 7칸 오면 습격합니다. 판 위 도시 수와 깨어 있는 기사력 합을 견줍니다.';
+  hud.dataset.tip = '야만인\n배 그림이 나올 때마다 한 칸 옵니다. 7칸째에 습격합니다.\n판 위 도시 수가 깨어 있는 기사력 합보다 크면 집니다.\n지면 기사력이 가장 낮은 사람의 도시 1곳이 마을이 됩니다.';
 }
 
 function openCardHelp(card) {
@@ -1818,7 +1868,8 @@ function showDice(animate) {
   const ev = $('#event-die');
   ev.hidden = !ck || !game.eventDie;
   ev.replaceChildren(...rich({ ship: '⛵', trade: '🟡', politics: '🔵', science: '🟢' }[game.eventDie] || ''));
-  ev.title = ck && game.eventDie ? (game.eventDie === 'ship' ? '야만인 배가 한 칸 다가옵니다' : `${TRACK_KO[game.eventDie]} 성문: 빨간 주사위가 (발전 단계+1) 이하면 진보 카드`) : '';
+  ev.dataset.tip = ck && game.eventDie ? (game.eventDie === 'ship' ? '사건 주사위: 배\n야만인 배가 한 칸 다가옵니다.' : `사건 주사위: ${TRACK_KO[game.eventDie]} 성문\n빨간 주사위 눈이 (${TRACK_KO[game.eventDie]} 발전 단계+1) 이하인 사람은 진보 카드를 뽑습니다.`) : '';
+  tray.dataset.tip = `주사위 합 ${total}${total === 7 ? '\n7이 나오면 자원이 나오지 않고, 손패가 많은 사람은 절반을 버립니다.' : `\n숫자 ${total}이 적힌 타일에서 자원이 나옵니다.`}${ck ? '\n빨간 주사위는 진보 카드를 뽑을 때도 씁니다.' : ''}`;
   $('#die1').classList.toggle('red', ck);
   tray.hidden = false;
   tray.classList.remove('stale');
