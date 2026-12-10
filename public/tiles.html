@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>숫자 타일 · 나 vs AI · 친구와 함께</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="tiles.css">
+</head>
+<body class="tiles-page">
+  <section id="start">
+    <div class="start-card">
+      <div class="logo" aria-hidden="true"><i class="mini c0">7</i><i class="mini c1">8</i><i class="mini c2">9</i><i class="mini c3">10</i></div>
+      <h1>숫자 타일</h1>
+      <p class="sub">손에 든 타일을 먼저 다 내면 이깁니다</p>
+      <div id="start-panel"></div>
+    </div>
+  </section>
+
+  <main id="tgame" hidden>
+    <div id="topbar">
+      <div id="banner"></div>
+      <div id="tools">
+        <button id="btn-rules">📖 규칙</button>
+        <button id="btn-home" title="처음 화면 (게임은 자동 저장됩니다)">🏠 처음</button>
+      </div>
+    </div>
+    <div id="tstage">
+      <aside id="tside"></aside>
+      <section id="ttable" aria-label="판"></section>
+    </div>
+    <section id="rackbar"></section>
+  </main>
+
+  <div id="modal" hidden></div>
+  <div id="toast" hidden></div>
+  <script type="module" src="js/tiles/ui.js"></script>
+</body>
+</html>

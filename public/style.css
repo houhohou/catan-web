@@ -389,3 +389,7 @@ button[data-tip], .hot { cursor: pointer; }
 .seat-badge .cnt { cursor: help; }
 /* 글자와 테두리 선은 마우스를 가로채지 않게 한다 (아래 그림의 설명이 뜨도록) */
 #board text, #board circle[fill="none"], #board path[fill="none"] { pointer-events: none; }
+
+/* 다른 게임으로 가는 길 */
+.game-switch { margin: 14px 0 0; font-size: 14px; font-weight: 700; }
+.game-switch a, .home-link { color: #7a2e1c; }

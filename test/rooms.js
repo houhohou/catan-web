@@ -301,3 +301,34 @@ await t('HTTP: 만들기 → 들어가기 → 시작 → 실시간 화면 → �
 });
 
 console.log('멀티플레이 방 테스트 통과');
+
+await t('숫자 타일 게임도 방에서 된다: 2인 가능, 남의 손은 가려지고, 판은 서버가 검사한다', () => {
+  const rooms = createRooms({ aiDelay: 1e9 });
+  assert.equal(rooms.create({ variant: 'base', players: 2, level: 'normal', name: 'x' }).ok, false, '카탄은 2인이 안 된다');
+  const a = rooms.create({ variant: 'tiles', players: 2, level: 'normal', name: '민수' });
+  assert.ok(a.ok);
+  const b = rooms.join(a.code, '지영');
+  assert.ok(rooms.start(a.code, a.token).ok);
+  const g = rooms._room(a.code).game;
+  const view = rooms.view(a.code, a.token).state;
+  assert.deepEqual(view.players[0].rack, g.players[0].rack);
+  assert.ok(view.players[1].rack.every((x) => x === -1));
+  assert.ok(view.pool.every((x) => x === -1));
+  const turn = g.current === 0 ? a : b;
+  const other = g.current === 0 ? b : a;
+  const before = g.serialize();
+  assert.equal(rooms.action(a.code, other.token, 'drawTile', []).ok, false, '남의 차례');
+  for (const bad of [[[0, 1, 2]], [[[0, 1, 999]]], [[[0, 1, 2], 'x']], [Array(50).fill([0])], ['x'], []]) {
+    assert.equal(rooms.action(a.code, turn.token, 'playTurn', bad).ok, false);
+  }
+  assert.equal(g.serialize(), before);
+  assert.equal(rooms.trade(a.code, turn.token, 1, { brick: 1 }, { ore: 1 }).ok, false);
+  assert.ok(rooms.action(a.code, turn.token, 'drawTile', []).ok);
+  assert.equal(g.players[turn.seat].rack.length, 15);
+  // 둘 다 끊기면 AI가 끝까지 둔다
+  g.players.forEach((p) => { p.isAI = true; });
+  for (let i = 0; i < 50 && g.phase !== 'gameOver'; i++) rooms.settle(a.code);
+  assert.equal(g.phase, 'gameOver');
+  assert.deepEqual(g.invariants(), []);
+});
+console.log('숫자 타일 방 테스트 통과');

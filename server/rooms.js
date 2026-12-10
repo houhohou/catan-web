@@ -8,8 +8,11 @@ import { Game, iga } from '../public/js/game.js';
 import { SeafarersGame } from '../public/js/seafarers.js';
 import { CitiesKnightsGame } from '../public/js/cities-knights.js';
 import { aiStep, aiEvaluateTrade } from '../public/js/ai.js';
+import { TilesGame, validId } from '../public/js/tiles/engine.js';
+import { tilesAiStep } from '../public/js/tiles/ai.js';
 
-const TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame };
+const TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame, tiles: TilesGame };
+const SEATS = { base: [3, 4], seafarers: [3, 4], ck: [3, 4], tiles: [2, 3, 4] }; // 게임마다 가능한 인원
 const LEVELS = ['easy', 'normal', 'hard'];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 헷갈리는 글자(I, L, O, 0, 1)는 뺀다
 const AVATARS = ['🙂', '😎', '🤠', '🧐'];
@@ -20,6 +23,7 @@ const ACTIONS = {
   placeSetupSettlement: 1, placeSetupRoad: 1, placeSetupRoute: 1, roll: 0, discard: 1, moveRobber: 2, movePirate: 2, chooseThreat: 1,
   buildRoad: 1, buildShip: 1, moveShip: 2, buildSettlement: 1, buildCity: 1, buyDev: 0,
   playKnight: 0, playRoadBuilding: 0, playYearOfPlenty: 2, playMonopoly: 1, bankTrade: 2, respondTrade: 1, claimGold: 1, endTurn: 0,
+  playTurn: 1, drawTile: 0, // 숫자 타일 게임
   resolve: 1, improve: 1, buildKnight: 1, activateKnight: 1, promoteKnight: 1, moveKnight: 2, chaseRobber: 1, buildWall: 1, playProgress: 2, discardProgress: 1,
 };
 
@@ -111,8 +115,9 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     const g = room.game;
     const msg = { type: 'state', v: room.version, seat, room: lobby(room), state: null, targets: {} };
     if (!g) return msg;
-    const data = JSON.parse(g.serialize());
-    if (g.phase !== 'gameOver') {
+    const own = typeof g.viewFor === 'function';
+    const data = own ? g.viewFor(seat) : JSON.parse(g.serialize());
+    if (!own && g.phase !== 'gameOver') {
       data.players.forEach((pl, i) => {
         if (i === seat) return;
         const total = Object.values(pl.res).reduce((a, b) => a + b, 0);
@@ -168,7 +173,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
         const offer = g.pendingTrade; // 끊긴 사람에게 온 제안은 AI 기준으로 답한다
         return g.respondTrade(w, aiEvaluateTrade(g, w, offer.from, offer.give, offer.get)).ok;
       }
-      return aiStep(g);
+      return g.variant === 'tiles' ? tilesAiStep(g) : aiStep(g);
     });
     return moved === true;
   }
@@ -196,7 +201,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
 
   function create({ variant, players, level, name } = {}) {
     if (!TYPES[variant]) return fail('게임 종류가 올바르지 않습니다.');
-    if (players !== 3 && players !== 4) return fail('인원은 3명 또는 4명입니다.');
+    if (!SEATS[variant].includes(players)) return fail(`인원은 ${SEATS[variant].join(', ')}명 중에서 고르세요.`);
     if (!LEVELS.includes(level)) return fail('난이도가 올바르지 않습니다.');
     if (rooms.size >= LIMITS.rooms) return fail('지금은 방이 너무 많습니다. 잠시 뒤에 다시 해 주세요.', 503);
     const room = { code: newCode(), variant, n: players, level, seats: Array(players).fill(null), game: null, version: 1, touched: now(), aiTimer: null };
@@ -250,10 +255,17 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     const g = room.game;
     if (typeof name !== 'string' || !Object.hasOwn(ACTIONS, name) || typeof g[name] !== 'function') return fail('할 수 없는 행동입니다.');
     let list;
-    try {
-      list = clean(Array.isArray(args) ? args : []).slice(0, ACTIONS[name]);
-    } catch {
-      return fail('잘못된 값입니다.');
+    if (name === 'playTurn') {
+      const table = Array.isArray(args) ? args[0] : null;
+      const good = Array.isArray(table) && table.length <= 40 && table.every((set) => Array.isArray(set) && set.length <= 13 && set.every(validId));
+      if (!good) return fail('잘못된 값입니다.');
+      list = [table.map((set) => [...set])];
+    } else {
+      try {
+        list = clean(Array.isArray(args) ? args : []).slice(0, ACTIONS[name]);
+      } catch {
+        return fail('잘못된 값입니다.');
+      }
     }
     const result = guarded(room, () => g[name](seat, ...list)); // 자리 번호는 토큰으로 정한다. 보낸 값은 쓰지 않는다.
     if (!result || !result.ok) return fail(result?.error || '할 수 없는 행동입니다.');
@@ -276,6 +288,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     const { room, seat, error } = playing(code, token);
     if (error) return error;
     const g = room.game;
+    if (typeof g.validateTrade !== 'function') return fail('이 게임에는 거래가 없습니다.');
     let give;
     let get;
     try {
@@ -306,6 +319,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     const { room, seat, error } = playing(code, token);
     if (error) return error;
     const g = room.game;
+    if (typeof g.validateTrade !== 'function') return fail('이 게임에는 거래가 없습니다.');
     const offer = g.pendingTrade;
     if (g.phase !== 'tradeResponse' || !offer || offer.to !== seat) return fail('역제안할 거래가 없습니다.');
     if (!g.players[offer.from].isAI) return fail('사람이 한 제안에는 승낙이나 거절만 할 수 있습니다.');
