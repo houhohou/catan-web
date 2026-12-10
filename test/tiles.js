@@ -204,3 +204,38 @@ for (const level of ['easy', 'normal']) {
   assert.ok(normalWins > GAMES * 0.5);
 }
 console.log('숫자 타일 게임 테스트 통과');
+
+// 짜는 중인 판(초안): 다른 사람이 볼 수 있고, 내면 사라진다
+{
+  const set = [T(1, 10), T(2, 10), T(3, 10)];
+  const g = setup({ rack: [...set, T(0, 1)], table: [[T(3, 4), T(3, 5), T(3, 6)]] });
+  assert.equal(g.draftTurn(1, [...g.table]).ok, false, '남의 차례에는 못 한다');
+  assert.equal(g.draftTurn(0, [set]).ok, false, '판에 있던 타일이 빠지면 안 된다');
+  assert.equal(g.draftTurn(0, [...g.table, [T(1, 10), T(0, 13)]]).ok, false, '내 손에 없는 타일');
+  assert.ok(g.draftTurn(0, [...g.table, [T(1, 10), T(2, 10)]]).ok, '아직 안 맞는 묶음도 짜는 중에는 된다');
+  assert.deepEqual(g.draft.added.sort(), [T(1, 10), T(2, 10)].sort());
+  assert.deepEqual(g.viewFor(1).draft.table.at(-1), [T(1, 10), T(2, 10)]);
+  assert.equal(g.players[0].rack.length, 4, '초안은 손을 바꾸지 않는다');
+  assert.ok(g.draftTurn(0, [...g.table]).ok);
+  assert.equal(g.draft, null, '처음으로 돌리면 초안이 없어진다');
+  g.draftTurn(0, [...g.table, set]);
+  assert.ok(g.playTurn(0, [...g.table, set]).ok);
+  assert.equal(g.draft, null);
+  assert.deepEqual(g.invariants(), []);
+  console.log('ok   초안: 짜는 중인 판을 남이 볼 수 있고, 내거나 뽑으면 사라진다');
+}
+
+// 이음에 같은 숫자를 넣으면 둘로 갈라진다
+{
+  const { trySplit } = await import('../public/js/tiles/engine.js');
+  const run = [T(0, 7), T(0, 8), T(0, 9), T(0, 10), T(0, 11)];
+  const parts = trySplit([...run, T(0, 9, 1)]);
+  assert.deepEqual(parts.map((p) => p.map((id) => (id % 13) + 1)), [[7, 8, 9], [9, 10, 11]]);
+  assert.equal(new Set(parts.flat()).size, 6, '타일 6개가 그대로 다 있다');
+  const two = trySplit([...run, T(0, 9, 1), T(0, 10, 1)]);
+  assert.deepEqual(two.map((p) => p.map((id) => (id % 13) + 1)), [[7, 8, 9, 10], [9, 10, 11]]);
+  assert.equal(trySplit([...run, T(0, 7, 1)]), null, '끝 숫자를 넣으면 가를 수 없다 (한쪽이 3개가 안 된다)');
+  assert.equal(trySplit([...run, T(1, 9)]), null, '다른 색은 안 된다');
+  assert.equal(trySplit([T(0, 7), T(0, 8), T(0, 9), T(0, 8, 1)]), null);
+  console.log('ok   가르기: 7-8-9-10-11 에 9를 넣으면 7-8-9 와 9-10-11');
+}

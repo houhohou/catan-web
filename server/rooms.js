@@ -23,7 +23,7 @@ const ACTIONS = {
   placeSetupSettlement: 1, placeSetupRoad: 1, placeSetupRoute: 1, roll: 0, discard: 1, moveRobber: 2, movePirate: 2, chooseThreat: 1,
   buildRoad: 1, buildShip: 1, moveShip: 2, buildSettlement: 1, buildCity: 1, buyDev: 0,
   playKnight: 0, playRoadBuilding: 0, playYearOfPlenty: 2, playMonopoly: 1, bankTrade: 2, respondTrade: 1, claimGold: 1, endTurn: 0,
-  playTurn: 1, drawTile: 0, // 숫자 타일 게임
+  playTurn: 1, drawTile: 0, draftTurn: 1, // 숫자 타일 게임
   resolve: 1, improve: 1, buildKnight: 1, activateKnight: 1, promoteKnight: 1, moveKnight: 2, chaseRobber: 1, buildWall: 1, playProgress: 2, discardProgress: 1,
 };
 
@@ -255,9 +255,10 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     const g = room.game;
     if (typeof name !== 'string' || !Object.hasOwn(ACTIONS, name) || typeof g[name] !== 'function') return fail('할 수 없는 행동입니다.');
     let list;
-    if (name === 'playTurn') {
+    if (name === 'playTurn' || name === 'draftTurn') {
       const table = Array.isArray(args) ? args[0] : null;
-      const good = Array.isArray(table) && table.length <= 40 && table.every((set) => Array.isArray(set) && set.length <= 13 && set.every(validId));
+      const [maxSets, maxLen] = name === 'playTurn' ? [40, 13] : [60, 30]; // 짜는 중에는 아직 안 맞는 긴 묶음도 있다
+      const good = Array.isArray(table) && table.length <= maxSets && table.every((set) => Array.isArray(set) && set.length <= maxLen && set.every(validId));
       if (!good) return fail('잘못된 값입니다.');
       list = [table.map((set) => [...set])];
     } else {

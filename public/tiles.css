@@ -124,3 +124,27 @@ button.t { cursor: pointer; }
   .tseat.w .who, .tseat.e .who { flex-direction: row; }
   .seat-in .backs { display: none; }
 }
+
+/* 타일을 더 크게, 또렷하게 */
+.t { width: 48px; height: 66px; font-size: 27px; border-radius: 8px; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3); }
+.t i { width: 10px; height: 10px; }
+.t.joker { font-size: 30px; }
+.c0 { color: #c8201c; } .c1 { color: #0f5fb0; } .c2 { color: #d86f00; } .c3 { color: #1d1915; }
+.tset { gap: 4px; padding: 8px; background: rgba(0, 0, 0, 0.2); }
+.tset.good { border-color: rgba(200, 245, 200, 0.75); }
+.tset .pts { font-size: 11.5px; padding: 1px 7px; }
+/* 방금 놓인 타일: 하나씩 튀어나오며 주황 테두리 */
+.t.fresh { outline: 3px solid #ff7a1a; outline-offset: 1px; animation: t-pop 0.4s ease-out both; animation-delay: calc(var(--k, 0) * 130ms); }
+@keyframes t-pop { 0% { transform: translateY(-26px) scale(0.6); opacity: 0; } 70% { transform: translateY(3px) scale(1.08); opacity: 1; } 100% { transform: none; opacity: 1; } }
+.t.mine { outline: 3px solid #2f90d0; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .t.fresh { animation: none; } }
+/* 묶음 손잡이 */
+.grip { align-self: stretch; width: 22px; padding: 0; display: grid; place-items: center; border-radius: 6px; font-size: 16px; line-height: 1; cursor: grab; background: rgba(255, 255, 255, 0.16); color: #eaf5ea; border: 1px solid rgba(255, 255, 255, 0.35); border-bottom-width: 1px; }
+.grip:hover:not(:disabled) { background: rgba(255, 255, 255, 0.3); }
+.grip.on { background: #ffd23f; color: #2a1f16; border-color: #2a1f16; }
+.grip:active { cursor: grabbing; }
+.poolpile .watching { padding: 6px 14px; border-radius: 999px; background: #ffe08a; color: #2a1f16; font-weight: 800; font-size: 13.5px; }
+#rack .t { box-shadow: 0 3px 4px rgba(0, 0, 0, 0.35); }
+#rack { min-height: 84px; gap: 6px; }
+.seat-in .backs .t { box-shadow: none; }
+.tset .pts { white-space: nowrap; }

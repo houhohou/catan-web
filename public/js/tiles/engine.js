@@ -68,6 +68,25 @@ export function checkSet(ids) {
   return { ok: false, error: '같은 숫자·다른 색 3~4개, 또는 같은 색·이어지는 숫자 3개 이상이어야 합니다.' };
 }
 
+// 이음에 같은 숫자를 더 넣으면 둘로 가른다. 예: 7-8-9-10-11 에 9를 넣으면 7-8-9 와 9-10-11.
+// 가를 수 없으면 null.
+export function trySplit(ids) {
+  if (ids.some(isJoker) || new Set(ids.map(colorOf)).size !== 1) return null;
+  const byNum = new Map();
+  for (const id of ids) byNum.set(numOf(id), [...(byNum.get(numOf(id)) || []), id]);
+  const dups = [...byNum.keys()].filter((n) => byNum.get(n).length === 2).sort((x, y) => x - y);
+  if (!dups.length || [...byNum.values()].some((list) => list.length > 2)) return null;
+  const [d1, d2] = [dups[0], dups[dups.length - 1]];
+  if (d2 - d1 + 1 !== dups.length) return null; // 겹치는 숫자는 이어져 있어야 한다
+  const left = [];
+  const right = [];
+  for (const [n, list] of byNum) {
+    if (n <= d2) left.push(list[0]);
+    if (n >= d1) right.push(list[list.length - 1]);
+  }
+  return checkSet(left).ok && checkSet(right).ok ? [checkSet(left).order, checkSet(right).order] : null;
+}
+
 export const rackPoints = (rack) => rack.reduce((s, id) => s + (isJoker(id) ? JOKER_PENALTY : numOf(id)), 0);
 const setKey = (ids) => [...ids].sort((a, b) => a - b).join(',');
 
@@ -94,6 +113,7 @@ export class TilesGame {
     this.passes = 0; // 더미가 비었을 때 연달아 넘긴 사람 수
     this.turnNo = 1;
     this.lastMove = null; // { p, added: [타일], drew: 참/거짓 } 방금 한 일 (화면 표시용)
+    this.draft = null; // { p, table } 지금 차례인 사람이 짜고 있는 판. 다른 사람이 지켜볼 수 있다.
     this.log = [];
     this.say(`게임 시작! ${this.name(this.current)}부터 시작합니다.`);
   }
@@ -144,6 +164,28 @@ export class TilesGame {
     return ok({ added, sets: checked.map((c) => c.order) });
   }
 
+  // 짜는 중인 판을 알린다. 규칙에 맞는지는 보지 않는다 (아직 짜는 중이라서).
+  // 다만 타일은 판에 있던 것과 내 손의 것만 쓸 수 있고, 판에 있던 타일은 모두 남아 있어야 한다.
+  draftTurn(p, table) {
+    if (this.phase !== 'play' || this.current !== p) return fail('지금은 내 차례가 아닙니다.');
+    if (!Array.isArray(table) || table.length > 60) return fail('판 모양이 올바르지 않습니다.');
+    const seen = new Set();
+    for (const set of table) {
+      if (!Array.isArray(set) || !set.length || set.length > 30) return fail('판 모양이 올바르지 않습니다.');
+      for (const id of set) {
+        if (!validId(id) || seen.has(id)) return fail('타일이 올바르지 않습니다.');
+        seen.add(id);
+      }
+    }
+    const old = new Set(this.tableIds());
+    const mine = new Set(this.players[p].rack);
+    for (const id of old) if (!seen.has(id)) return fail('판에 있던 타일은 가져갈 수 없습니다.');
+    const added = [...seen].filter((id) => !old.has(id));
+    if (!added.every((id) => mine.has(id))) return fail('내 손에 없는 타일입니다.');
+    this.draft = added.length || JSON.stringify(table) !== JSON.stringify(this.table) ? { p, table: table.map((s) => [...s]), added } : null;
+    return ok();
+  }
+
   // 한 턴에 낼 것을 한꺼번에 낸다. newTable은 내고 난 뒤의 판 전체.
   playTurn(p, newTable) {
     const check = this.checkTurn(p, newTable);
@@ -152,6 +194,7 @@ export class TilesGame {
     const added = new Set(check.added);
     me.rack = me.rack.filter((id) => !added.has(id));
     this.table = check.sets;
+    this.draft = null;
     const first = !me.melded;
     me.melded = true;
     this.passes = 0;
@@ -166,6 +209,7 @@ export class TilesGame {
   drawTile(p) {
     if (this.phase !== 'play' || this.current !== p) return fail('지금은 내 차례가 아닙니다.');
     this.lastMove = { p, added: [], drew: true };
+    this.draft = null;
     if (this.pool.length) {
       this.players[p].rack.push(this.pool.pop());
       this.passes = 0;

@@ -1,5 +1,5 @@
 // 숫자 타일 게임 화면. 혼자 할 때는 규칙이 이 브라우저에서 돌고, 방에서는 서버에서 돈다.
-import { TilesGame, checkSet, isJoker, colorOf, numOf, rackPoints, mulberry32, FIRST_MELD } from './engine.js';
+import { TilesGame, checkSet, trySplit, isJoker, colorOf, numOf, rackPoints, mulberry32, FIRST_MELD } from './engine.js';
 import { tilesAiStep } from './ai.js';
 import { api, openStream } from '../net.js';
 
@@ -31,7 +31,7 @@ let ME = 0;
 let spectate = false;
 let aiTimer = null;
 let net = null; // { code, token, seat, room, busy, needV, lastV, status, stop }
-let work = null; // 내 차례에 짜 보는 판: { key, table, rack }
+let work = null; // 내 차례에 짜 보는 판: { key, table, rack, history }
 let sel = new Set(); // 고른 타일
 let rackOrder = []; // 내 손 타일을 늘어놓은 순서
 let overShown = false;
@@ -305,7 +305,7 @@ function syncWork() {
     work = null;
     sel.clear();
   } else if (!work || work.key !== game.turnNo) {
-    work = { key: game.turnNo, table: game.table.map((s) => [...s]), rack: [...game.players[ME].rack] };
+    work = { key: game.turnNo, table: game.table.map((s) => [...s]), rack: [...game.players[ME].rack], history: [] };
     sel.clear();
   }
   const rack = spectate ? [] : game.players[ME].rack;
@@ -341,6 +341,39 @@ function tileEl(id, { movable = false, mark = '' } = {}) {
   }, joker ? '☻' : numOf(id), joker ? null : h('i', {}));
 }
 
+// 지금 모습을 기억해 둔다 (한 번 되돌리기용)
+function remember() {
+  work.history.push({ table: work.table.map((s) => [...s]), rack: [...work.rack] });
+  if (work.history.length > 200) work.history.shift();
+}
+function undoOne() {
+  const prev = work?.history.pop();
+  if (!prev) return;
+  work.table = prev.table;
+  work.rack = prev.rack;
+  sel.clear();
+  render();
+  sendDraft();
+}
+function undoAll() {
+  openModal('이번 차례를 처음으로 되돌릴까요?', (close) => h('div', {},
+    h('p', {}, '이번 차례에 옮긴 타일이 모두 처음 자리로 돌아갑니다.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => { close(); work = null; sel.clear(); render(); sendDraft(); } }, '전체 되돌리기'),
+      h('button', { onclick: close }, '취소'))));
+}
+
+// 방에서는 내가 짜는 판을 다른 사람도 보게 서버에 알린다 (잠깐 모았다가 보낸다)
+let draftTimer = null;
+function sendDraft() {
+  if (!net) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    if (!net || !game || game.phase !== 'play' || game.current !== ME) return;
+    api(`rooms/${net.code}/action`, { name: 'draftTurn', args: [work ? work.table : game.table] }, net.token);
+  }, 160);
+}
+
 // 고른 타일을 옮긴다. target: { set: 번호 } | 'new' | 'rack'
 function moveSel(target) {
   if (!work || !sel.size) return;
@@ -350,14 +383,26 @@ function moveSel(target) {
     toast('판에 있던 타일은 손으로 가져올 수 없습니다.');
     return;
   }
+  if (target.set !== undefined && work.table[target.set].every((id) => sel.has(id))) {
+    sel.clear(); // 제자리에 놓은 것
+    render();
+    return;
+  }
+  remember();
   work.table = work.table.map((s) => s.filter((id) => !sel.has(id)));
   work.rack = work.rack.filter((id) => !sel.has(id));
   if (target === 'rack') work.rack.push(...ids);
   else if (target === 'new') work.table.push(ids);
-  else work.table[target.set].push(...ids);
+  else {
+    const merged = [...work.table[target.set], ...ids];
+    const parts = checkSet(merged).ok ? null : trySplit(merged);
+    work.table.splice(target.set, 1, ...(parts || [merged]));
+    if (parts) toast('둘로 갈랐습니다.');
+  }
   work.table = work.table.filter((s) => s.length);
   sel.clear();
   render();
+  sendDraft();
 }
 // 끌어다 놓기를 받는 자리
 const dropZone = (target) => ({
@@ -367,24 +412,53 @@ const dropZone = (target) => ({
 
 function renderTable() {
   const box = $('#ttable');
-  const sets = work ? work.table : game.table;
+  // 내 차례면 내가 짜는 판, 남의 차례면 그 사람이 짜는 판(있으면), 아니면 놓인 그대로
+  const watching = !work && game.phase === 'play' && game.draft && game.draft.p === game.current ? game.draft : null;
+  const sets = work ? work.table : watching ? watching.table : game.table;
   const mine = new Set(placed());
-  const fresh = new Set(!work && game.lastMove ? game.lastMove.added : []);
+  const fresh = new Set(watching ? watching.added : !work && game.lastMove ? game.lastMove.added : []);
   const pile = Math.min(6, Math.ceil(game.pool.length / 12));
   const pool = h('div', { class: 'poolpile', title: '아직 아무도 뽑지 않은 타일입니다. 낼 것이 없으면 여기서 1개를 뽑습니다.' },
     h('div', { class: 'stack' }, Array.from({ length: pile }, (_, k) => h('span', { class: 't back', style: `left:${k * 5}px;top:${-k * 3}px` }))),
-    h('div', { class: 'num' }, h('b', {}, game.pool.length), h('small', {}, '남은 타일')));
+    h('div', { class: 'num' }, h('b', {}, game.pool.length), h('small', {}, '남은 타일')),
+    watching ? h('div', { class: 'watching' }, `👀 ${game.name(watching.p)}이(가) 판을 짜는 중…`) : null);
+  let k = 0;
   const kids = sets.map((set, i) => {
     const c = checkSet(set);
     const order = c.ok ? c.order : [...set].sort((a, b) => (isJoker(a) - isJoker(b)) || numOf(a) - numOf(b) || colorOf(a) - colorOf(b));
+    const all = set.every((id) => sel.has(id));
+    const judged = !!work || !!watching;
     return h('div', {
-      class: 'tset' + (work ? (c.ok ? ' good' : ' bad') : '') + (work && sel.size ? ' drop' : ''),
+      class: 'tset' + (judged ? (c.ok ? ' good' : ' bad') : '') + (work && sel.size ? ' drop' : ''),
       title: c.ok ? `${c.kind === 'group' ? '같은 숫자 묶음' : '이어지는 숫자 묶음'} · ${c.points}점` : c.error,
       onclick: () => moveSel({ set: i }),
       ...dropZone({ set: i }),
     },
-    order.map((id) => tileEl(id, { movable: !!work, mark: mine.has(id) ? 'mine' : fresh.has(id) ? 'fresh' : '' })),
-    work ? h('span', { class: 'pts' }, c.ok ? `${c.points}점` : '✕ 안 맞음') : null);
+    work ? h('button', {
+      class: 'grip' + (all ? ' on' : ''),
+      draggable: 'true',
+      title: '묶음 전체를 고릅니다. 끌어서 다른 묶음에 합칠 수도 있습니다.',
+      'aria-label': '묶음 전체 고르기',
+      onclick: (ev) => {
+        ev.stopPropagation();
+        if (all) set.forEach((id) => sel.delete(id));
+        else set.forEach((id) => sel.add(id));
+        render();
+      },
+      ondragstart: (ev) => {
+        sel.clear();
+        set.forEach((id) => sel.add(id));
+        ev.dataTransfer.setData('text/plain', 'set');
+        ev.dataTransfer.effectAllowed = 'move';
+      },
+      ondragend: () => render(),
+    }, '⠿') : null,
+    order.map((id) => {
+      const el = tileEl(id, { movable: !!work, mark: mine.has(id) ? 'mine' : fresh.has(id) ? 'fresh' : '' });
+      if (fresh.has(id)) el.style.setProperty('--k', String(k++));
+      return el;
+    }),
+    judged ? h('span', { class: 'pts' }, c.ok ? `${c.points}점` : '✕ 안 맞음') : null);
   });
   if (work) {
     kids.push(h('div', { class: 'newset' + (sel.size ? ' drop' : ''), onclick: () => moveSel('new'), ...dropZone('new') },
@@ -420,7 +494,8 @@ function renderRack() {
       h('span', { class: `hint ${tone}` }, hint),
       h('button', { class: 'small', onclick: sortBy((a, b) => (isJoker(a) - isJoker(b)) || colorOf(a) - colorOf(b) || numOf(a) - numOf(b)) }, '색깔순'),
       h('button', { class: 'small', onclick: sortBy((a, b) => (isJoker(a) - isJoker(b)) || numOf(a) - numOf(b) || colorOf(a) - colorOf(b)) }, '숫자순'),
-      h('button', { class: 'small', disabled: !work || (!put.length && JSON.stringify(work.table) === JSON.stringify(game.table)), onclick: () => { work = null; render(); } }, '↩ 되돌리기'),
+      h('button', { class: 'small', disabled: !work || !work.history.length, onclick: undoOne, title: '방금 옮긴 것 하나만 되돌립니다' }, '↶ 한 번 되돌리기'),
+      h('button', { class: 'small', disabled: !work || !work.history.length, onclick: undoAll, title: '이번 차례에 한 것을 모두 되돌립니다' }, '⟲ 전체 되돌리기'),
       h('button', { class: 'small', disabled: !work, onclick: () => act('drawTile', []) }, game.pool.length ? '타일 1개 뽑기' : '넘기기'),
       h('button', { class: 'primary', disabled: !canPlay, onclick: () => act('playTurn', [work.table]) }, '내기 확정')),
     h('div', { id: 'rack', class: work && sel.size ? 'drop' : '', onclick: () => moveSel('rack'), ...dropZone('rack') },
@@ -439,7 +514,8 @@ function seatPanel(i) {
   const pl = g.players[i];
   const mine = i === ME && !spectate;
   const offline = net?.room?.seats[i] && !net.room.seats[i].online;
-  const count = pl.rack.length;
+  const drafting = game.phase === 'play' && game.draft && game.draft.p === i && i !== ME ? game.draft.added.length : 0;
+  const count = mine && work ? work.rack.length : pl.rack.length - drafting;
   return h('div', { class: 'seat-in' + (g.phase === 'play' && g.current === i ? ' cur' : ''), style: `--pc:${PALETTE[i]}`, title: `${pl.name}: 손에 타일 ${count}개` },
     h('div', { class: 'who' },
       h('div', { class: 'face' }, pl.avatar || '🙂'),
@@ -524,7 +600,8 @@ function openRules() {
     ['판 다시 짜기', '첫 등록 뒤에는 판의 타일을 마음대로 다시 묶을 수 있습니다. 차례가 끝날 때 판의 모든 묶음이 규칙에 맞아야 하고, 판에 있던 타일은 손으로 가져올 수 없습니다.'],
     ['조커', '조커 2개는 어떤 타일 대신으로도 씁니다. 점수는 대신한 숫자로 셉니다. 끝났을 때 손에 남으면 30점 벌점입니다.'],
     ['끝', '누가 손을 다 내면 끝납니다. 뽑을 타일이 없고 모두 낼 것이 없으면, 손에 남은 숫자 합이 가장 적은 사람이 이깁니다.'],
-    ['쓰는 법', '타일을 눌러 고르고(여러 개 가능), 넣을 묶음이나 "새 묶음"을 누릅니다. 끌어다 놓아도 됩니다. 다 짰으면 "내기 확정"을 누릅니다. "되돌리기"는 이번 차례에 한 것을 처음으로 돌립니다.'],
+    ['쓰는 법', '타일을 눌러 고르고(여러 개 가능), 넣을 묶음이나 "새 묶음"을 누릅니다. 끌어다 놓아도 됩니다. 묶음 왼쪽의 손잡이(⠿)를 누르면 묶음 전체가 골라지고, 끌면 다른 묶음에 합칠 수 있습니다. 이어지는 묶음에 같은 숫자를 넣으면 둘로 갈라집니다. 다 짰으면 "내기 확정"을 누릅니다.'],
+    ['되돌리기', '"한 번 되돌리기"는 방금 옮긴 것 하나만 되돌립니다(Ctrl+Z). "전체 되돌리기"는 이번 차례를 처음으로 돌립니다.'],
   ];
   openModal('📖 숫자 타일 규칙', (close) => h('div', {},
     h('div', { class: 'help-list' }, rules.map(([title, text]) => h('section', { class: 'help-item' }, h('h4', {}, title), h('p', {}, text)))),
@@ -537,7 +614,10 @@ $('#btn-home').addEventListener('click', showStart);
 $('#btn-rules').addEventListener('click', openRules);
 $('#btn-log').addEventListener('click', () => { if (game) openLog(); });
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && sel.size) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && work) {
+    ev.preventDefault();
+    undoOne();
+  } else if (ev.key === 'Escape' && sel.size) {
     sel.clear();
     render();
   }
