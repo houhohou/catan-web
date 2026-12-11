@@ -393,3 +393,9 @@ button[data-tip], .hot { cursor: pointer; }
 /* 다른 게임으로 가는 길 */
 .game-switch { margin: 14px 0 0; font-size: 14px; font-weight: 700; }
 .game-switch a, .home-link { color: #7a2e1c; }
+
+/* 시작 화면 위쪽의 게임 목록 (모든 게임으로 가는 링크) */
+.games { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 16px; }
+.games a { padding: 6px 11px; border-radius: 999px; border: 1px solid #9c7d47; background: #fffaf0; color: #5a3a1c; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.games a:hover { background: var(--paper-hi); border-color: var(--accent); }
+.games a.here { background: #7a2e1c; border-color: #7a2e1c; color: #fff6e0; }

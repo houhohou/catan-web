@@ -359,6 +359,8 @@ function showStart() {
 }
 
 function renderStart() {
+  // 위쪽 게임 목록에서 지금 고른 게임을 표시한다
+  document.querySelectorAll('.games a[data-variant]').forEach((a) => a.classList.toggle('here', a.dataset.variant === settings.variant));
   if (net && !game) return renderLobby();
   const seg = (key, options) =>
     h('div', { class: 'seg' }, options.map(([value, label, sub]) =>
@@ -2080,5 +2082,12 @@ function toast(msg) {
   const q = new URLSearchParams(location.search);
   const n = Number(q.get('players'));
   if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0, q.get('variant') || 'base', q.get('level') || 'normal');
-  else renderStart();
+  else {
+    // 다른 게임 화면에서 넘어온 링크(?variant=...)면 그 게임을 골라 둔다
+    if (VARIANT_KO[q.get('variant')]) {
+      settings.variant = q.get('variant');
+      saveJSON(SETTINGS_KEY, settings);
+    }
+    renderStart();
+  }
 }

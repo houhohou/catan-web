@@ -111,7 +111,6 @@ function renderStart() {
       h('div', { class: 'row' }, code, h('button', { onclick: joinRoom }, '코드로 들어가기')),
       h('p', { class: 'sub hint' }, '방은 위에서 고른 인원·난이도로 만들어집니다. 빈자리는 AI가 채웁니다.')),
     h('button', { onclick: openRules }, '📖 규칙 보기'),
-    h('a', { class: 'home-link', href: './' }, '← 카탄 하러 가기'),
   ].filter(Boolean));
   return undefined;
 }
