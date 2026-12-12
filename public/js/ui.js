@@ -499,6 +499,14 @@ function trackRecent() {
   built = now;
 }
 
+// 교차점의 추천 점수: 맞닿은 타일 숫자의 확률 점(●) 합계
+function vertexPips(vk) {
+  return game.board.vertices[vk].hexes.reduce((sum, id) => {
+    const hex = game.board.hexes[id];
+    return sum + (hex.num && hex.terrain !== 'sea' && hex.terrain !== 'desert' ? PIPS[hex.num] : 0);
+  }, 0);
+}
+
 function hotspots() {
   if (!game || game.phase === 'gameOver' || spectate || game.waitingFor() !== ME || net?.busy) return {};
   if (game.variant === 'ck') {
@@ -871,9 +879,15 @@ function renderBoard(litFresh = false) {
       s('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'transparent', 'stroke-width': 22, 'stroke-linecap': 'round', class: 'hot', onclick: () => hot.onE(ek) }),
     );
   }
+  // 시작할 때 마을 자리에는 추천 점수(확률 점 합계)를 적는다. 가장 좋은 자리는 주황 테두리.
+  const showPips = game.phase === 'setupSettlement';
+  const bestPips = showPips ? Math.max(0, ...(hot.v || []).map(vertexPips)) : 0;
   for (const vk of hot.v || []) {
     const [x, y] = P(B.vertices[vk]);
-    svg.append(s('circle', { cx: x, cy: y, r: 12, fill: 'rgba(255,235,59,0.6)', stroke: '#fff', 'stroke-width': 2, 'stroke-dasharray': '4 3', class: 'hot', onclick: () => hot.onV(vk) }));
+    const pips = showPips ? vertexPips(vk) : 0;
+    const best = showPips && pips === bestPips;
+    svg.append(s('circle', { cx: x, cy: y, r: showPips ? 13 : 12, fill: showPips ? '#fff6c2' : 'rgba(255,235,59,0.6)', stroke: best ? '#ff6a00' : showPips ? '#1b120a' : '#fff', 'stroke-width': best ? 3.5 : 2, 'stroke-dasharray': showPips ? null : '4 3', class: 'hot', onclick: () => hot.onV(vk), 'data-tip': showPips ? `추천 점수 ${pips}${best ? ' (가장 높음)' : ''}\n맞닿은 타일 숫자가 36번 중 몇 번 나오는지 더한 값입니다.\n높을수록 자원을 자주 받습니다.` : null }));
+    if (showPips) svg.append(s('text', { x, y: y + 4.5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: best ? '#c2410c' : '#1b120a', 'pointer-events': 'none' }, pips));
   }
 }
 
