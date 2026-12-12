@@ -410,3 +410,5 @@ button[data-tip], .hot { cursor: pointer; }
 .handrow.warn .hc { background: linear-gradient(#ff8275, #d5281c); border-color: #5e0c07; }
 .handrow .none { font-size: 11px; font-weight: 700; color: #f1e6cc; }
 .actions button.none-left > span { text-decoration: line-through; }
+.handrow .hn { flex: none; min-width: 20px; margin-right: 6px; text-align: center; font-size: 16px; font-weight: 900; line-height: 1; color: #fff8e2; }
+.handrow .hn + .hc { margin-left: 0; }

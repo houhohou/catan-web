@@ -1083,9 +1083,8 @@ function renderSeats() {
       says ? h('div', { class: 'bubble' }, says) : null,
       // 손에 든 카드 수만큼 카드 그림을 늘어놓는다. 위쪽 자리는 표시 아래에, 아래쪽 자리는 표시 위에 둔다.
       h('div', { class: 'handrow' + (full ? ' warn' : ''), tabindex: 0, 'data-tip': `손패 ${hand}장\n손에 든 자원 카드입니다. 종류는 본인만 봅니다.\n${hand > limit ? `${limit}장을 넘었습니다. 7이 나오면 절반을 버립니다.` : full ? `${limit}장입니다. 1장만 더 받으면 7이 나올 때 절반을 버립니다.` : `${limit}장을 넘으면 7이 나올 때 절반을 버립니다.`}` },
-        hand
-          ? Array.from({ length: hand }, (_, k) => h('i', { class: 'hc', style: k && hand > 12 ? `margin-left:${Math.round(204 / (hand - 1) - 17)}px` : null }))
-          : h('span', { class: 'none' }, '손패 없음')),
+        h('b', { class: 'hn' }, hand), // 카드 그림 왼쪽에 장수를 숫자로도 적는다
+        Array.from({ length: hand }, (_, k) => h('i', { class: 'hc', style: k && hand > 11 ? `margin-left:${Math.round(180 / (hand - 1) - 17)}px` : null }))),
     );
   }));
 }
