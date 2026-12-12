@@ -1052,7 +1052,7 @@ function renderSeats() {
     const vp = mine ? g.totalVP(i) : g.publicVP(i);
     const hand = g.cards(i);
     const limit = g.handLimit ? g.handLimit(i) : 7;
-    const over = hand > limit;
+    const full = hand >= limit; // 한도에 닿으면 빨갛게 알린다
     const says = chat && chat.who === i && Date.now() < chat.until ? chat.text : null;
     const offline = net?.room?.seats[i] && !net.room.seats[i].online;
     const ck = g.variant === 'ck';
@@ -1071,7 +1071,6 @@ function renderSeats() {
           pl.isAI ? h('span', { class: 'lv' }, `AI ${LEVEL_KO[pl.level] || ''}`) : null,
           offline ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null),
         h('div', { class: 'counts' },
-          h('span', { class: 'cnt hand' + (over ? ' warn' : ''), tabindex: 0, 'data-tip': `손패 ${hand}장\n손에 든 자원 카드 수입니다. 종류는 본인만 봅니다.\n7이 나오면 ${limit}장을 넘게 든 사람은 절반을 버립니다.${over ? '\n지금 한도를 넘었습니다.' : ''}` }, h('i', { class: 'cardico' }), hand),
           ck
             ? h('span', { class: 'cnt', tabindex: 0, 'data-tip': `진보 카드 ${pl.progress.length}장\n아직 쓰지 않은 진보 카드입니다. 종류는 본인만 봅니다.\n4장까지 가질 수 있습니다.` }, '📜', pl.progress.length)
             : h('span', { class: 'cnt', tabindex: 0, 'data-tip': `발전 카드 ${pl.dev.length}장\n아직 쓰지 않은 발전 카드입니다. 종류는 본인만 봅니다.\n승점 카드가 섞여 있을 수 있습니다.` }, '🃏', pl.dev.length),
@@ -1082,6 +1081,11 @@ function renderSeats() {
       h('div', { class: 'score', tabindex: 0, 'data-tip': `승점 ${vp}점 (목표 ${g.targetVP}점)\n${mine ? '내 승점 카드까지 더한 점수입니다.' : '공개된 점수입니다. 숨긴 승점 카드는 빠져 있습니다.'}\n마을 1점, 도시 2점, 점수 카드 2점씩.` }, h('b', {}, vp)),
       extras.length ? h('div', { class: 'extras' }, extras) : null,
       says ? h('div', { class: 'bubble' }, says) : null,
+      // 손에 든 카드 수만큼 카드 그림을 늘어놓는다. 위쪽 자리는 표시 아래에, 아래쪽 자리는 표시 위에 둔다.
+      h('div', { class: 'handrow' + (full ? ' warn' : ''), tabindex: 0, 'data-tip': `손패 ${hand}장\n손에 든 자원 카드입니다. 종류는 본인만 봅니다.\n${hand > limit ? `${limit}장을 넘었습니다. 7이 나오면 절반을 버립니다.` : full ? `${limit}장입니다. 1장만 더 받으면 7이 나올 때 절반을 버립니다.` : `${limit}장을 넘으면 7이 나올 때 절반을 버립니다.`}` },
+        hand
+          ? Array.from({ length: hand }, (_, k) => h('i', { class: 'hc', style: k && hand > 12 ? `margin-left:${Math.round(204 / (hand - 1) - 17)}px` : null }))
+          : h('span', { class: 'none' }, '손패 없음')),
     );
   }));
 }
@@ -1134,14 +1138,20 @@ function renderSide() {
       h('span', { class: 'com' + (me.res[c] ? '' : ' zero'), title: `${COM_KO[c]} ${me.res[c]}장 (상품)\n도시 발전에 씁니다. 은행에서는 ${g.tradeRatio(ME, c)}장을 다른 카드 1장으로 바꿉니다.` }, `${COM_ICON[c]} ${COM_KO[c]}`, h('b', {}, me.res[c]),
         h('em', { class: g.tradeRatio(ME, c) < 4 ? 'good' : '' }, `${g.tradeRatio(ME, c)}:1`)))) : null,
     myNumbers(),
-    h('div', { class: 'pieces' }, `남은 말 · 도로 ${me.pieces.road} · 마을 ${me.pieces.settlement} · 도시 ${me.pieces.city}${g.variant === 'seafarers' ? ` · 배 ${me.pieces.ship}` : ''}${g.variant === 'ck' ? ` · 기사 ${me.pieces.k1}/${me.pieces.k2}/${me.pieces.k3} · 성벽 ${me.pieces.wall} · 손패 한도 ${g.handLimit(ME)}` : ''}`),
+    // 남은 말 수는 아래 버튼에 적는다. 도시와 기사는 버튼에 없는 것만 여기 남긴다.
+    g.variant === 'ck' ? h('div', { class: 'pieces' }, `센 기사 말 ${me.pieces.k2} · 가장 센 기사 말 ${me.pieces.k3} · 손패 한도 ${g.handLimit(ME)}`) : null,
     g.variant === 'ck' ? ckPanel(myTurn) : h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
 
   // 행동
   const cost = (c) => h('small', { class: 'cost' }, Object.entries(c).map(([r, n]) => RES_ICON[r].repeat(n)).join(''));
-  const build = (label, m, c, enabled) =>
-    h('button', { class: [mode === m ? 'on' : '', enabled ? 'afford' : ''].join(' ').trim(), disabled: !enabled, onclick: toggle(m), title: `값: ${Object.entries(c).map(([r, n]) => `${RES_KO[r]} ${n}`).join(', ')}${enabled ? '\n누른 뒤 보드에서 자리를 고르세요.' : ''}` }, h('span', {}, label), cost(c));
+  // 말을 놓는 버튼에는 그 말이 몇 개 남았는지 이름 옆 괄호 안에 적는다
+  const piecesLeft = { road: me.pieces.road, settlement: me.pieces.settlement, city: me.pieces.city, ship: me.pieces.ship, knight: me.pieces.k1, wall: me.pieces.wall };
+  const build = (label, m, c, enabled) => {
+    const left = piecesLeft[m];
+    const counted = Number.isInteger(left);
+    return h('button', { class: [mode === m ? 'on' : '', enabled ? 'afford' : '', left === 0 ? 'none-left' : ''].join(' ').trim(), disabled: !enabled, onclick: toggle(m), title: `값: ${Object.entries(c).map(([r, n]) => `${RES_KO[r]} ${n}`).join(', ')}${counted ? `\n남은 말 ${left}개${left === 0 ? ' (더 놓을 수 없습니다)' : ''}` : ''}${enabled ? '\n누른 뒤 보드에서 자리를 고르세요.' : ''}` }, h('span', {}, counted ? `${label} (${left})` : label), cost(c));
+  };
   const canBuyDev = inMain && g.can(ME, COSTS.dev) && g.devDeck.length > 0;
   const pend = g.variant === 'ck' && myTurn && g.phase === 'pending' ? g.pendingInfo() : null;
   const ckActions = () => {

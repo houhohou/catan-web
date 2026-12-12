@@ -399,3 +399,14 @@ button[data-tip], .hot { cursor: pointer; }
 .games a { padding: 6px 11px; border-radius: 999px; border: 1px solid #9c7d47; background: #fffaf0; color: #5a3a1c; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .games a:hover { background: var(--paper-hi); border-color: var(--accent); }
 .games a.here { background: #7a2e1c; border-color: #7a2e1c; color: #fff6e0; }
+
+/* 손패: 카드 그림을 늘어놓는다 (위쪽 자리는 표시 아래에, 아래쪽 자리는 표시 위에) */
+.handrow { position: absolute; left: 4px; display: flex; align-items: center; min-height: 28px; padding: 3px 6px; border-radius: 8px; background: rgba(28, 18, 10, 0.55); cursor: help; }
+.seat-badge.tl .handrow, .seat-badge.tr .handrow { top: calc(100% + 8px); }
+.seat-badge.bl .handrow, .seat-badge.br .handrow { bottom: calc(100% + 8px); }
+.handrow .hc { flex: none; width: 15px; height: 21px; margin-left: 2px; border-radius: 3px; background: linear-gradient(#fffaf0, #eadfbf); border: 1.5px solid #2a1f16; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4); }
+.handrow .hc:first-child { margin-left: 0; }
+.handrow.warn { background: rgba(120, 16, 10, 0.8); box-shadow: 0 0 0 2px #ff5a4a; }
+.handrow.warn .hc { background: linear-gradient(#ff8275, #d5281c); border-color: #5e0c07; }
+.handrow .none { font-size: 11px; font-weight: 700; color: #f1e6cc; }
+.actions button.none-left > span { text-decoration: line-through; }
