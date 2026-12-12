@@ -757,6 +757,7 @@ export class CitiesKnightsGame extends Game {
     this.bank[give] += ratio;
     this.bank[get]--;
     this.players[p].res[get]++;
+    this.noteTrade({ kind: 'bank', p, give: { [give]: ratio }, get: { [get]: 1 } });
     this.say(`${this.name(p)}: ${CARD_ICON[give]}${ratio} → ${CARD_ICON[get]}1 (은행 ${ratio}:1)`);
     return ok();
   }

@@ -51,6 +51,11 @@ let built = null; // 직전 화면의 말 목록. 새로 놓인 말을 찾는 �
 let recent = { edges: [], verts: [] }; // 가장 최근에 놓인 말 (보드에 고리로 표시)
 // 주사위 강조: 굴린 직후 잠깐만 크게 보여 주고, 그 뒤에는 작은 고리만 남긴다 (건설할 때 보드를 가리지 않게)
 const LIT_MS = 2600;
+const DICE_THROW_MS = 900; // 주사위가 굴러가 멈출 때까지
+let litFrom = 0; // 이때부터 타일을 밝힌다 (주사위가 멈춘 뒤)
+let litStart = null;
+let litPop = false;
+let diceBusyUntil = 0; // 이때까지 AI는 다음 행동을 기다린다
 let litRoll = null; // 강조를 시작한 굴림 번호
 let litUntil = 0;
 let litTimer = null;
@@ -303,7 +308,10 @@ function enterGame() {
   recent = { edges: [], verts: [] };
   litRoll = null;
   litUntil = 0;
+  litFrom = 0;
+  diceBusyUntil = 0;
   clearTimeout(litTimer);
+  clearTimeout(litStart);
   chat = null;
   closeModal();
   $('#start').hidden = true;
@@ -412,6 +420,11 @@ $('#btn-sound').addEventListener('click', () => {
 });
 $('#btn-stats').addEventListener('click', () => { if (game) openStats(); });
 $('#btn-home').addEventListener('click', showStart);
+$('#bank').append(...rich('🏦'), h('small', {}, '은행'));
+$('#bank').addEventListener('click', () => {
+  if (game && !spectate && game.phase === 'main' && game.waitingFor() === ME && !net?.busy) openBankTrade();
+  else toast('내 차례에 주사위를 굴린 뒤 은행과 바꿀 수 있습니다.');
+});
 
 // ------------------------------------------------------------ AI 진행
 
@@ -420,7 +433,7 @@ function pump() {
   if (net || !game || game.phase === 'gameOver') return; // 방에서는 서버가 AI를 움직인다
   const w = game.waitingFor();
   if (w < 0 || !game.players[w].isAI) return;
-  const delay = (game.phase === 'roll' ? 700 : game.phase.startsWith('setup') ? 350 : 450) * SPEEDS[settings.speed].k;
+  const delay = (game.phase === 'roll' ? 700 : game.phase.startsWith('setup') ? 350 : 450) * SPEEDS[settings.speed].k + Math.max(0, diceBusyUntil - Date.now());
   aiTimer = setTimeout(() => {
     aiStep(game);
     render();
@@ -450,14 +463,19 @@ function render() {
   if (mode !== 'pick') picker = null;
   trackRecent();
   // 새로 굴렸을 때만 큰 강조를 켠다. 이어하기로 들어온 첫 화면에서는 켜지 않는다.
-  let litFresh = false;
+  let litFresh = litPop;
+  litPop = false;
   if (litRoll === null) litRoll = game.rollCount;
   else if (game.rollCount !== litRoll) {
     litRoll = game.rollCount;
-    litUntil = Date.now() + LIT_MS;
-    litFresh = true;
+    const wait = still() ? 0 : DICE_THROW_MS; // 주사위가 멈춘 뒤에 나온 타일을 밝힌다
+    litFrom = Date.now() + wait;
+    litUntil = litFrom + LIT_MS;
+    litFresh = !wait;
     clearTimeout(litTimer);
-    litTimer = setTimeout(render, LIT_MS + 50);
+    clearTimeout(litStart);
+    if (wait) litStart = setTimeout(() => { litPop = true; render(); }, wait + 20);
+    litTimer = setTimeout(render, wait + LIT_MS + 50);
   }
   renderBoard(litFresh);
   effects();
@@ -663,7 +681,7 @@ function renderBoard(litFresh = false) {
   }
 
   // 방금 주사위로 자원을 낸 타일 표시 (다음 굴림 전까지)
-  if (game.dice && game.lastProduction) {
+  if (game.dice && game.lastProduction && Date.now() >= litFrom) {
     const lit = new Set(game.lastProduction.hexes);
     const ptsOf = (hex) => hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
     // 굴린 직후에만 크게 강조한다. 건설·이동 자리를 고르는 중에는 바로 끈다.
@@ -1753,7 +1771,7 @@ function openGoldChoice() {
         if (!result.ok) return toast(result.error);
         const fresh = (game.lastProduction?.gains || []).slice(before);
         finish(close);
-        requestAnimationFrame(() => flyGains(fresh));
+        requestAnimationFrame(() => flyGains(fresh, 0));
       } }, '받기'),
     );
   }, false);
@@ -1998,56 +2016,161 @@ function chatFor(line) {
 }
 
 // 직전 화면과 비교해 새로 일어난 일에만 효과를 낸다.
-// 주사위로 받은 자원이 타일에서 그 플레이어 칸으로 날아간다
-function flyGains(list = null) {
-  const gains = list || game?.lastProduction?.gains;
-  if (!gains || !gains.length) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const svg = $('#board');
-  const ctm = svg.getScreenCTM();
-  if (!ctm) return;
+// ------------------------------------------------------------ 날아가는 자원, 굴러가는 주사위
+
+function still() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+function flyLayer() {
   let layer = $('#fly-layer');
   if (!layer) {
     layer = h('div', { id: 'fly-layer' });
     document.body.append(layer);
   }
+  return layer;
+}
+// 화면 위의 자리 세 가지: 플레이어 표시, 은행, 타일
+function seatPoint(p) {
+  const el = document.querySelector(`.seat-badge[data-player="${Number(p)}"]`);
+  if (!el) return null;
+  const box = el.getBoundingClientRect();
+  return { x: box.left + 36, y: box.top + box.height / 2 };
+}
+function bankPoint() {
+  const box = $('#bank').getBoundingClientRect();
+  return box.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+}
+function hexPoint(id) {
+  const hex = game.board.hexes[id];
+  const ctm = $('#board').getScreenCTM();
+  if (!hex || !ctm) return null;
+  const pt = new DOMPoint(hex.x * S, hex.y * S + 4).matrixTransform(ctm);
+  return { x: pt.x, y: pt.y };
+}
+// 도착한 곳을 잠깐 반짝인다
+function flash(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  el.classList.remove('got');
+  void el.offsetWidth;
+  el.classList.add('got');
+}
+const flashSeat = (p) => flash(`.seat-badge[data-player="${Number(p)}"]`);
+
+// 자원 그림 하나가 from에서 to로 포물선을 그리며 날아간다
+function flyChip(from, to, res, color, delay, kind, done) {
+  if (!from || !to) return;
+  const chip = h('div', { class: `fly-chip r-${res}`, 'data-kind': kind, style: `border-color:${color}` }, CARD_ICON[res] || RES_ICON[res] || '');
+  flyLayer().append(chip);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const lift = Math.min(90, Math.abs(dx) * 0.25 + 30);
+  const at = (x, y, scale) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`;
+  const anim = chip.animate(
+    [
+      { transform: at(from.x, from.y, 0.4), opacity: 0 },
+      { transform: at(from.x, from.y - 26, 1.25), opacity: 1, offset: 0.22 },
+      { transform: at(from.x + dx * 0.55, from.y + dy * 0.55 - lift, 1.1), opacity: 1, offset: 0.62 },
+      { transform: at(to.x, to.y, 0.55), opacity: 0.9 },
+    ],
+    { duration: 1150, delay, easing: 'ease-in-out', fill: 'both' },
+  );
+  anim.onfinish = () => {
+    chip.remove();
+    if (done) done();
+  };
+}
+
+// 주사위로 받은 자원이 타일에서 그 플레이어 표시로 날아간다. wait: 주사위가 멈출 때까지 기다리는 시간.
+function flyGains(list = null, wait = 0) {
+  const gains = Array.isArray(list) ? list : game?.lastProduction?.gains;
+  if (!gains || !gains.length || still()) return;
   let order = 0;
   for (const gain of gains) {
-    const hex = game.board.hexes[gain.hex];
-    const target = document.querySelector(`.seat-badge[data-player="${Number(gain.player)}"]`);
-    if (!hex || !target) continue;
-    const pt = new DOMPoint(hex.x * S, hex.y * S + 4).matrixTransform(ctm);
-    const box = target.getBoundingClientRect();
-    const tx = box.left + 36;
-    const ty = box.top + box.height / 2;
-    const color = PLAYER_PALETTES[gain.player].fill;
-    for (let k = 0; k < gain.n; k++) {
-      const chip = h('div', { class: `fly-chip r-${gain.res}`, style: `border-color:${color}` }, CARD_ICON[gain.res] || RES_ICON[gain.res]);
-      layer.append(chip);
-      const dx = tx - pt.x;
-      const dy = ty - pt.y;
-      const lift = Math.min(90, Math.abs(dx) * 0.25 + 30);
-      const anim = chip.animate(
-        [
-          { transform: `translate(${pt.x}px, ${pt.y}px) translate(-50%, -50%) scale(0.4)`, opacity: 0 },
-          { transform: `translate(${pt.x}px, ${pt.y - 26}px) translate(-50%, -50%) scale(1.25)`, opacity: 1, offset: 0.22 },
-          { transform: `translate(${pt.x + dx * 0.55}px, ${pt.y + dy * 0.55 - lift}px) translate(-50%, -50%) scale(1.1)`, opacity: 1, offset: 0.62 },
-          { transform: `translate(${tx}px, ${ty}px) translate(-50%, -50%) scale(0.55)`, opacity: 0.9 },
-        ],
-        { duration: 1150, delay: order * 140, easing: 'ease-in-out', fill: 'both' },
-      );
-      anim.onfinish = () => {
-        chip.remove();
-        const now = document.querySelector(`.seat-badge[data-player="${Number(gain.player)}"]`);
-        if (now) {
-          now.classList.remove('got');
-          void now.offsetWidth;
-          now.classList.add('got');
-        }
-      };
-      order++;
-    }
+    if (!PLAYER_PALETTES[gain.player]) continue;
+    const from = hexPoint(gain.hex);
+    const to = seatPoint(gain.player);
+    for (let k = 0; k < gain.n; k++) flyChip(from, to, gain.res, PLAYER_PALETTES[gain.player].fill, wait + order++ * 140, 'gain', () => flashSeat(gain.player));
   }
+}
+
+// 교환: 준 자원이 상대(은행 또는 다른 사람)에게 가고, 받은 자원이 돌아온다
+function flyTrades(list) {
+  if (still()) return;
+  let order = 0;
+  for (const tr of list) {
+    const bank = tr.kind === 'bank';
+    if (!PLAYER_PALETTES[tr.p] || (!bank && !PLAYER_PALETTES[tr.q])) continue;
+    const mine = seatPoint(tr.p);
+    const other = bank ? bankPoint() : seatPoint(tr.q);
+    const myColor = PLAYER_PALETTES[tr.p].fill;
+    const otherColor = bank ? '#6a4a2f' : PLAYER_PALETTES[tr.q].fill;
+    const arrived = bank ? () => flash('#bank') : () => flashSeat(tr.q);
+    for (const [r, n] of Object.entries(tr.give || {})) for (let k = 0; k < Math.min(n, 12); k++) flyChip(mine, other, r, myColor, order++ * 120, 'trade', arrived);
+    order += 3; // 준 것이 먼저 떠나고, 조금 뒤에 받을 것이 온다
+    for (const [r, n] of Object.entries(tr.get || {})) for (let k = 0; k < Math.min(n, 12); k++) flyChip(other, mine, r, otherColor, order++ * 120, 'trade', () => flashSeat(tr.p));
+    order += 2;
+  }
+}
+
+// 주사위를 굴린 사람 자리에서 주사위가 판 가운데로 굴러 나온다. 멈출 때까지 걸리는 시간을 돌려준다.
+let diceTimers = [];
+function rollDiceAnim() {
+  const tray = $('#dice-tray');
+  diceTimers.forEach(clearInterval);
+  diceTimers = [];
+  document.querySelectorAll('.dice-roll').forEach((el) => el.remove());
+  tray.classList.remove('pending');
+  if (still() || !game.dice) return 0;
+  const box = $('#board-box').getBoundingClientRect();
+  const from = seatPoint(game.current) || { x: box.left + box.width / 2, y: box.top + 40 };
+  const trayBox = tray.getBoundingClientRect();
+  const home = { x: trayBox.left + trayBox.width / 2, y: trayBox.top + trayBox.height / 2 };
+  const cx = box.left + box.width / 2;
+  const cy = box.top + box.height / 2;
+  const ck = game.variant === 'ck';
+  const faces = [{ value: game.dice[0], red: ck }, { value: game.dice[1] }];
+  if (ck && game.eventDie) faces.push({ event: { ship: '⛵', trade: '🟡', politics: '🔵', science: '🟢' }[game.eventDie] || '' });
+  const at = (x, y, turn, scale) => `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${turn}deg) scale(${scale})`;
+  tray.classList.add('pending'); // 굴러가는 동안 작은 주사위판의 눈은 가린다
+  faces.forEach((face, i) => {
+    const die = h('div', { class: 'die big dice-roll' + (face.red ? ' red' : '') + (face.event !== undefined ? ' event' : '') });
+    flyLayer().append(die);
+    const shuffleFace = () => { if (face.event === undefined) setDie(die, 1 + Math.floor(Math.random() * 6)); };
+    shuffleFace();
+    const flick = setInterval(shuffleFace, 75);
+    diceTimers.push(flick);
+    const tx = cx + (i - (faces.length - 1) / 2) * 84 + (Math.random() - 0.5) * 22;
+    const ty = cy + (Math.random() - 0.5) * 36;
+    const dir = i % 2 ? -1 : 1;
+    const end = dir * 720 + (Math.random() - 0.5) * 26; // 두 바퀴 돌고 살짝 비뚤게 멈춘다
+    const thrown = die.animate(
+      [
+        { transform: at(from.x, from.y, 0, 0.45), opacity: 0.3 },
+        { transform: at(from.x + (tx - from.x) * 0.6, from.y + (ty - from.y) * 0.6 - 70, end * 0.62, 1.25), opacity: 1, offset: 0.55 },
+        { transform: at(tx, ty, end * 0.93, 1), offset: 0.84 },
+        { transform: at(tx, ty - 13, end * 0.97, 1.05), offset: 0.92 },
+        { transform: at(tx, ty, end, 1) },
+      ],
+      { duration: DICE_THROW_MS, delay: i * 40, easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)', fill: 'both' },
+    );
+    thrown.onfinish = () => {
+      clearInterval(flick);
+      if (face.event === undefined) setDie(die, face.value);
+      else die.replaceChildren(...rich(face.event));
+      die.classList.add('landed');
+      // 잠깐 보여 준 뒤 위쪽 주사위판으로 들어간다
+      const out = die.animate(
+        [{ transform: at(tx, ty, end, 1), opacity: 1 }, { transform: at(home.x, home.y, 0, 0.5), opacity: 0.2 }],
+        { duration: 320, delay: 650, easing: 'ease-in', fill: 'forwards' },
+      );
+      out.onfinish = () => {
+        die.remove();
+        if (!document.querySelector('.dice-roll')) tray.classList.remove('pending');
+      };
+    };
+  });
+  return DICE_THROW_MS + 80;
 }
 
 function effects() {
@@ -2056,6 +2179,7 @@ function effects() {
     roll: g.rollCount,
     log: g.log.length,
     turn: g.phase === 'roll' && g.waitingFor() === ME && !spectate,
+    trade: g.tradeSeq || 0,
     res: { ...g.players[ME].res },
     over: g.phase === 'gameOver',
   };
@@ -2066,7 +2190,13 @@ function effects() {
   }
   const rolled = now.roll !== seen.roll;
   showDice(rolled);
-  if (rolled) requestAnimationFrame(flyGains); // 옆 패널이 다시 그려진 뒤에 날린다
+  if (rolled) {
+    const wait = rollDiceAnim();
+    diceBusyUntil = Date.now() + wait + (wait ? 300 : 0);
+    requestAnimationFrame(() => flyGains(null, wait)); // 옆 패널이 다시 그려진 뒤, 주사위가 멈추면 날린다
+  }
+  const trades = (g.trades || []).filter((tr) => tr.seq > seen.trade);
+  if (trades.length) requestAnimationFrame(() => flyTrades(trades));
   const fresh = g.log.slice(seen.log);
   const kinds = new Set(fresh.map(logKind));
   if (now.over && !seen.over) {

@@ -246,6 +246,11 @@ export class Game {
   // ----- 기본 도우미
   say(t) { this.log.push(t); }
   name(p) { return this.players[p].name; }
+  // 방금 일어난 교환을 적어 둔다 (화면에서 자원이 오가는 모습을 보여 주는 데 쓴다). 최근 6개만 남긴다.
+  noteTrade(ev) {
+    this.tradeSeq = (this.tradeSeq || 0) + 1;
+    this.trades = [...(this.trades || []).slice(-5), { seq: this.tradeSeq, ...ev }];
+  }
   // 확장판이 손패 종류(상품 등)와 길 막는 말(기사 등)을 바꿀 수 있게 둔 갈고리
   handKeys() { return RES; }
   fmt(h) { return fmtHand(h); }
@@ -697,6 +702,7 @@ export class Game {
     this.bank[give] += ratio;
     this.bank[get]--;
     this.players[p].res[get]++;
+    this.noteTrade({ kind: 'bank', p, give: { [give]: ratio }, get: { [get]: 1 } });
     this.say(`${this.name(p)}: ${RES_ICON[give]}${ratio} → ${RES_ICON[get]}1 (은행 ${ratio}:1)`);
     return ok();
   }
@@ -768,6 +774,8 @@ export class Game {
       this.players[p].res[r] += b - a;
       this.players[q].res[r] += a - b;
     }
+    const some = (o) => Object.fromEntries(this.handKeys().filter((r) => o[r] > 0).map((r) => [r, o[r]]));
+    this.noteTrade({ kind: 'player', p, q, give: some(give), get: some(get) });
     this.say(`🤝 ${this.name(p)} ↔ ${this.name(q)}: ${this.fmt(give)} ⇄ ${this.fmt(get)}`);
     return ok();
   }

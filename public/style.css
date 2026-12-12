@@ -412,3 +412,16 @@ button[data-tip], .hot { cursor: pointer; }
 .actions button.none-left > span { text-decoration: line-through; }
 .handrow .hn { flex: none; min-width: 20px; margin-right: 6px; text-align: center; font-size: 16px; font-weight: 900; line-height: 1; color: #fff8e2; }
 .handrow .hn + .hc { margin-left: 0; }
+
+/* 은행: 왼쪽 가운데 바다 위 */
+#bank { position: absolute; left: 14px; top: calc(50% - 38px); width: 64px; height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px; border-radius: 12px; background: var(--paper); border: 3px solid #6a4a2f; box-shadow: 0 0 0 2px #2a1f16, 0 3px 0 rgba(0, 0, 0, 0.35); color: var(--ink); cursor: pointer; }
+#bank:hover { background: var(--paper-hi); }
+#bank .ic { width: 36px; height: 36px; vertical-align: middle; }
+#bank small { font-size: 12.5px; font-weight: 800; line-height: 1; }
+#bank.got { animation: pl-got 0.6s ease-out; }
+/* 굴러가는 큰 주사위 */
+.die.big { position: absolute; left: 0; top: 0; width: 66px; height: 66px; padding: 10px; gap: 3px; border-radius: 14px; border-bottom-width: 5px; box-shadow: 0 8px 12px rgba(0, 0, 0, 0.45); will-change: transform; }
+.die.big.landed { box-shadow: 0 0 0 4px #ffd23f, 0 8px 12px rgba(0, 0, 0, 0.45); }
+.die.big.event { display: grid; place-items: center; font-size: 34px; }
+.die.big.event .ic { width: 40px; height: 40px; }
+#dice-tray.pending > * { visibility: hidden; }

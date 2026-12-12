@@ -177,3 +177,29 @@ console.log('난이도·저장·통계 테스트 통과');
   assert.ok(g.lastProduction.hexes.includes(gold.id));
   console.log('ok   금광 기록: 금광에서 받은 자원에 타일이 남는다');
 }
+
+// 교환 기록: 은행 교환과 플레이어 교환이 순서 번호와 함께 남는다 (화면 연출용)
+{
+  const g = new Game({ numPlayers: 3, rng: mulberry32(2), humans: [] });
+  while (g.phase.startsWith('setup')) aiStep(g);
+  const p = g.current;
+  const q = (p + 1) % 3;
+  g.phase = 'main';
+  for (const pl of g.players) for (const r of Object.keys(pl.res)) { g.bank[r] += pl.res[r]; pl.res[r] = 0; }
+  g.players[p].res.brick = 5; g.bank.brick -= 5;
+  g.players[q].res.ore = 1; g.bank.ore -= 1;
+  const ratio = g.tradeRatio(p, 'brick');
+  assert.ok(g.bankTrade(p, 'brick', 'wool').ok);
+  assert.deepEqual(g.trades.at(-1), { seq: 1, kind: 'bank', p, give: { brick: ratio }, get: { wool: 1 } });
+  assert.ok(g.playerTrade(p, q, { brick: 1 }, { ore: 1 }).ok);
+  assert.deepEqual(g.trades.at(-1), { seq: 2, kind: 'player', p, q, give: { brick: 1 }, get: { ore: 1 } });
+  assert.equal(g.tradeSeq, 2);
+  assert.equal(g.bankTrade(p, 'grain', 'wool').ok, false);
+  assert.equal(g.tradeSeq, 2, '실패한 교환은 적지 않는다');
+  const copy = new Game({ numPlayers: 3, rng: mulberry32(9), humans: [] }).restore(g.serialize());
+  assert.equal(copy.trades.length, 2);
+  for (let i = 0; i < 9; i++) g.noteTrade({ kind: 'bank', p, give: {}, get: {} });
+  assert.equal(g.trades.length, 6, '최근 6개만 남긴다');
+  assert.deepEqual(g.invariants(), []);
+  console.log('ok   교환 기록: 은행·플레이어 교환이 순서 번호와 함께 남는다');
+}
