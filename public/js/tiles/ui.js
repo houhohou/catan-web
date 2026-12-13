@@ -610,6 +610,15 @@ function openRules() {
 // ------------------------------------------------------------ 시작
 
 $('#btn-home').addEventListener('click', showStart);
+// 휴대폰: 톱니를 누르면 기록·규칙·처음 버튼이 뜬다
+function setMenu(open) {
+  if (open) document.body.dataset.sheet = 'tools';
+  else delete document.body.dataset.sheet;
+  $('#m-shade').hidden = !open;
+}
+$('#m-gear').addEventListener('click', () => setMenu(document.body.dataset.sheet !== 'tools'));
+$('#m-shade').addEventListener('click', () => setMenu(false));
+$('#tools').addEventListener('click', () => setMenu(false));
 $('#btn-rules').addEventListener('click', openRules);
 $('#btn-log').addEventListener('click', () => { if (game) openLog(); });
 document.addEventListener('keydown', (ev) => {

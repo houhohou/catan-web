@@ -148,3 +148,56 @@ button.t { cursor: pointer; }
 #rack { min-height: 84px; gap: 6px; }
 .seat-in .backs .t { box-shadow: none; }
 .tset .pts { white-space: nowrap; }
+
+/* 휴대폰 화면: 위에 상대 한 줄, 가운데 판, 아래 내 손. 화면 높이에 딱 맞춘다. */
+@media (max-width: 700px) {
+  #tgame { height: 100vh; height: 100dvh; gap: 6px; padding: 6px; overflow: hidden; }
+  #tgame > #topbar { flex: none; }
+  #tgame #banner { font-size: 12.5px; line-height: 1.35; padding: 6px 9px; }
+
+  #tstage { flex: 1; min-height: 0; gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "w n e" "t t t"; }
+  .tseat.n, .tseat.w, .tseat.e { width: auto; min-width: 0; display: block; }
+  .tseat .seat-in, .tseat.w .seat-in, .tseat.e .seat-in { width: auto; flex-direction: row; justify-content: space-between; text-align: left; gap: 4px; padding: 4px 5px; border-width: 2px; border-radius: 10px; box-shadow: 0 0 0 1px #2a1f16; }
+  .tseat .seat-in.cur { box-shadow: 0 0 0 1px #2a1f16, 0 0 0 3px #ffd23f; }
+  .tseat .who, .tseat.w .who, .tseat.e .who { flex: 1; min-width: 0; flex-direction: row; gap: 5px; }
+  .tseat .id { min-width: 0; overflow: hidden; }
+  .tseat .face { width: 28px; height: 28px; font-size: 15px; border-width: 3px; }
+  .tseat .name, .tseat.w .name, .tseat.e .name { justify-content: flex-start; flex-wrap: nowrap; }
+  .tseat .name b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tseat .lv { display: none; }
+  .tseat .state { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tseat .count { min-width: 0; padding: 3px 6px; border-radius: 7px; }
+  .tseat .count b { font-size: 16px; }
+  .tseat .count small, .seat-in .backs { display: none; }
+
+  #ttable { padding: 8px; gap: 12px 8px; border-width: 4px; border-radius: 10px; }
+  .t { width: 31px; height: 43px; font-size: 18px; border-radius: 6px; border-bottom-width: 3px; gap: 1px; }
+  .t i { width: 6px; height: 6px; }
+  .t.joker { font-size: 20px; }
+  .t.sel { transform: translateY(-6px); }
+  .t.fresh::after, .t.mine::after { width: 6px; height: 6px; top: 2px; right: 2px; }
+  .t.fresh, .t.mine { outline-width: 2px; }
+  .tset { gap: 2px; padding: 4px; border-radius: 8px; }
+  .tset .pts { top: -9px; font-size: 9.5px; padding: 0 5px; }
+  .grip { width: 16px; font-size: 12px; }
+  .newset { min-width: 96px; min-height: 51px; padding: 4px 8px; font-size: 11.5px; }
+  .empty-note { font-size: 13px; }
+  .poolpile { gap: 10px; padding: 0 0 4px; }
+  .poolpile .stack { width: 44px; height: 40px; }
+  .poolpile .stack .t { width: 26px; height: 36px; }
+  .poolpile .num { flex-direction: row; align-items: baseline; gap: 5px; padding: 3px 10px; border-radius: 9px; }
+  .poolpile .num b { font-size: 19px; }
+  .poolpile .num small { font-size: 10.5px; }
+  .poolpile .watching { padding: 4px 10px; font-size: 11.5px; }
+
+  /* 내 손: 내 자리 표시는 접고, 안내 한 줄 + 버튼 한 줄 + 타일 */
+  #rackbar { flex: none; gap: 5px; padding: 6px; border-radius: 10px; }
+  .rack-row { display: block; }
+  .rack-row > .seat-in { display: none; }
+  .rack-main { gap: 5px; }
+  .rack-top { gap: 4px; }
+  .rack-top .hint { flex: 1 1 100%; min-width: 0; font-size: 11.5px; line-height: 1.35; }
+  .rack-top button, .rack-top button.small { flex: 1 1 auto; padding: 6px 5px; font-size: 12px; white-space: nowrap; border-bottom-width: 3px; }
+  .rack-top button.primary { flex: 2 1 auto; }
+  #rack { min-height: 51px; max-height: 152px; overflow-y: auto; gap: 4px; padding: 9px 5px 5px; }
+}
