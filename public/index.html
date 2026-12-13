@@ -27,6 +27,7 @@
     <div id="board-wrap">
       <div id="topbar">
         <div id="banner"></div>
+        <button id="m-gear" class="m-only" type="button" aria-label="설정">⚙️</button>
         <div id="tools">
           <button id="btn-speed" title="AI 진행 속도"></button>
           <button id="btn-sound" title="효과음 켜기/끄기"></button>
@@ -49,14 +50,20 @@
 자원을 바꾸면 카드가 여기로 가고, 여기서 옵니다.
 기본은 같은 자원 4장을 1장으로. 항구가 있으면 3장이나 2장.
 내 차례에 누르면 은행 거래 창이 열립니다."></button>
+          <button id="m-seats" class="mbtn m-only" type="button" aria-label="플레이어 정보"></button>
+          <button id="m-side" class="mbtn m-only" type="button" aria-label="내 손패와 건설"></button>
+          <button id="m-log" class="mbtn m-only" type="button" aria-label="기록 보기"></button>
+          <div id="m-feed" class="m-only" aria-hidden="true"></div>
           <div id="seats"></div>
           <div id="gain-pop" hidden></div>
+          <div id="m-bar" class="m-only"></div>
         </div>
       </div>
     </div>
     <aside id="side"></aside>
   </main>
 
+  <div id="m-shade" hidden></div>
   <div id="modal" hidden></div>
   <div id="toast" hidden></div>
   <script type="module" src="js/ui.js"></script>

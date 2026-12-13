@@ -426,39 +426,68 @@ button[data-tip], .hot { cursor: pointer; }
 .die.big.event .ic { width: 40px; height: 40px; }
 #dice-tray.pending > * { visibility: hidden; }
 
-/* 휴대폰 화면: 판을 가리지 않게 플레이어 표시를 판 아래로 내리고, 내 카드와 버튼을 기록보다 위에 둔다 */
+/* 휴대폰 전용 버튼과 창은 넓은 화면에서 숨긴다 */
+.m-only { display: none; }
+#m-shade { position: fixed; inset: 0; z-index: 7; background: rgba(20, 12, 6, 0.5); }
+
+/* 휴대폰 화면: 판을 크게 두고, 나머지는 판 귀퉁이 버튼으로 열고 닫는다 */
 @media (max-width: 700px) {
   #game { gap: 6px; padding: 6px; }
   #board-wrap, #board-stage { display: contents; }
-  #topbar { order: 0; flex-direction: row; flex-wrap: wrap; gap: 5px; }
-  #banner { flex: 1 1 100%; min-height: 0; padding: 7px 10px; font-size: 14px; }
-  #tools { flex: 1 1 100%; gap: 4px; }
-  #tools button { flex: 1; padding: 4px 2px; font-size: 12px; }
-  #board-box { order: 1; --bh: calc((100vw - 12px) * 0.9); height: auto; display: flex; flex-direction: column; gap: 6px; }
+  #topbar { order: 0; flex: none; flex-direction: row; gap: 5px; }
+  #banner { min-height: 0; padding: 7px 10px; font-size: 14px; }
+  #m-gear { display: block; flex: none; width: 42px; padding: 0; font-size: 19px; line-height: 1; }
+  #board-box { order: 1; flex: none; --bh: calc((100vw - 12px) * 0.9); height: auto; display: flex; flex-direction: column; gap: 6px; }
   #board { height: var(--bh); border-width: 4px; border-radius: 10px; }
-  #side { order: 2; gap: 6px; overflow: visible; }
-  #topbar, #board-box, #side, #live-log, #side > * { flex: none; }
-  #live-log { order: 3; height: 190px; }
 
-  /* 판 귀퉁이의 빈 바다에 작게 둔다 */
-  #dice-tray { top: 8px; left: 8px; right: auto; transform: none; gap: 4px; padding: 4px 6px; border-width: 2px; border-radius: 8px; }
+  /* 판 귀퉁이 버튼 네 개: 유저(왼쪽 위), 내 패(오른쪽 위), 은행(왼쪽 아래), 기록(오른쪽 아래) */
+  #bank, .mbtn { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 46px; height: 46px; padding: 2px; border-radius: 9px; background: var(--paper); border: 2px solid #6a4a2f; box-shadow: 0 0 0 1px #2a1f16, 0 2px 0 rgba(0, 0, 0, 0.35); color: var(--ink); font-size: 18px; line-height: 1; }
+  #bank .ic, .mbtn .ic { width: 22px; height: 22px; }
+  #bank small, .mbtn small { font-size: 10px; font-weight: 800; line-height: 1; }
+  #m-seats { top: 8px; left: 8px; }
+  #m-side { top: 8px; right: 8px; }
+  #bank { left: 8px; top: calc(var(--bh) - 54px); }
+  #m-log { right: 8px; top: calc(var(--bh) - 54px); }
+  #m-side.go { box-shadow: 0 0 0 1px #2a1f16, 0 0 0 4px #ffd23f; }
+  #m-side .n { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: #2a1f16; color: #fff8e2; font-size: 12px; border: 2px solid #fffaf0; }
+  #m-side .n.warn { background: #b3261e; }
+
+  /* 새 기록이 판 위쪽 가운데에 잠깐 뜬다 */
+  #m-feed { position: absolute; top: 8px; left: 62px; right: 62px; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; opacity: 0; transition: opacity 0.35s ease; }
+  #m-feed.show { opacity: 1; }
+  #m-feed > div { max-width: 100%; padding: 3px 9px; border-radius: 8px; background: rgba(28, 18, 10, 0.86); border-left: 4px solid #a8936a; color: #fff6e0; font-size: 11.5px; font-weight: 700; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+  #m-feed > .dice { border-left-color: #ffd23f; } #m-feed > .resource { border-left-color: #6fc07c; } #m-feed > .danger { border-left-color: #ff6a5c; } #m-feed > .trade { border-left-color: #5cc0dc; } #m-feed > .build { border-left-color: #f0934a; } #m-feed > .score { border-left-color: #ffd23f; color: #ffe08a; }
+
+  /* 주사위판은 판 아래쪽 가운데 */
+  #dice-tray { top: calc(var(--bh) - 46px); left: 50%; right: auto; transform: translateX(-50%); gap: 4px; padding: 4px 6px; border-width: 2px; border-radius: 8px; }
   #dice-tray .die { width: 24px; height: 24px; padding: 3px; gap: 1px; border-radius: 5px; border-bottom-width: 2px; }
   #dice-sum { min-width: 20px; font-size: 16px; }
-  #bank { left: 8px; top: calc(var(--bh) - 54px); width: 44px; height: 46px; gap: 1px; padding: 2px; border-width: 2px; border-radius: 9px; }
-  #bank .ic { width: 22px; height: 22px; }
-  #bank small { font-size: 10px; }
-  /* 야만인 표시는 판을 가리지 않게 판 바로 아래에 둔다 */
+  #gain-pop, #ck-hud:not([hidden]) ~ #gain-pop { top: calc(var(--bh) - 88px); bottom: auto; padding: 5px 12px; font-size: 14px; }
+
+  /* 야만인 표시는 판 바로 아래 한 줄 */
   #ck-hud { position: static; transform: none; gap: 3px; padding: 5px 9px; border-width: 2px; font-size: 12px; }
   .hud-row { flex-wrap: wrap; gap: 4px 8px; }
-  #gain-pop { top: calc(var(--bh) - 46px); bottom: auto; padding: 5px 12px; font-size: 14px; }
-  #ck-hud:not([hidden]) ~ #gain-pop { top: calc(var(--bh) - 46px); bottom: auto; }
-  .actions.ck { grid-template-columns: 1fr 1fr; }
-  .actions.ck button { min-width: 0; flex-wrap: wrap; }
-  .ck-imp { flex-wrap: wrap; }
-  .coms { flex-wrap: wrap; }
 
-  /* 플레이어 표시: 판 아래에 두 칸씩 */
-  #seats { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 2px; pointer-events: auto; }
+  /* 판 아래 한 줄: 내 카드 수와 큰 버튼 하나 */
+  #m-bar { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
+  .m-hand { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .m-res { display: inline-flex; align-items: center; gap: 2px; padding: 2px 5px; border-radius: 6px; background: #fffaf0; border: 1px solid #b89c66; font-size: 13px; }
+  .m-res .ic { width: 17px; height: 17px; }
+  .m-res.zero { opacity: 0.45; }
+  #m-bar > button { flex: none; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
+
+  /* 버튼으로 여는 창들 */
+  #tools, #seats, #side, #live-log { display: none; }
+  body[data-sheet="tools"] #tools { display: flex; flex-direction: column; gap: 6px; position: fixed; top: 48px; right: 6px; z-index: 8; width: 150px; padding: 8px; border-radius: 12px; background: #4a3423; border: 2px solid #2a1f16; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5); }
+  #tools button { padding: 9px 8px; font-size: 14px; }
+  body[data-sheet="seats"] #seats, body[data-sheet="side"] #side, body[data-sheet="log"] #live-log { position: fixed; inset: auto 6px 6px 6px; z-index: 8; width: auto; max-height: 74vh; overflow-y: auto; border-radius: 12px; box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.5); }
+  body[data-sheet="seats"] #seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; pointer-events: auto; background: #4a3423; border: 2px solid #2a1f16; }
+  body[data-sheet="side"] #side { display: flex; gap: 6px; padding: 8px; background: #4a3423; border: 2px solid #2a1f16; }
+  #side > * { flex: none; }
+  #side > .card:last-child { position: static; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
+  #side > .card:has(.actions.ck) { order: -1; } /* 도시와 기사는 버튼이 많아 버튼을 위에 둔다 */
+  body[data-sheet="log"] #live-log { display: flex; height: 62vh; }
+
   .seat-badge, .seat-badge.tl, .seat-badge.tr, .seat-badge.bl, .seat-badge.br { position: relative; inset: auto; width: auto; min-width: 0; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 3px 6px; padding: 5px 7px 5px 5px; border-width: 2px; border-radius: 10px; box-shadow: 0 0 0 1px #2a1f16, 0 2px 0 rgba(0, 0, 0, 0.35); }
   .seat-badge.cur { box-shadow: 0 0 0 1px #2a1f16, 0 0 0 4px #ffd23f; }
   .seat-badge.tl { order: 1; } .seat-badge.tr { order: 2; } .seat-badge.bl { order: 3; } .seat-badge.br { order: 4; }
@@ -476,10 +505,13 @@ button[data-tip], .hot { cursor: pointer; }
   .handrow .hc { width: 10px; height: 14px; border-width: 1px; margin-left: 0 !important; }
   .handrow .hc ~ .hc, .handrow .none { display: none; }
 
-  /* 내 카드와 버튼 */
   .card { padding: 8px; }
   .hand { gap: 6px; }
-  .actions button { padding: 7px 4px; }
-  .actions button.wide { padding: 9px; }
+  .actions button { padding: 6px 4px; font-size: 13px; }
+  .actions button.wide { padding: 8px; font-size: 14px; }
+  .actions.ck { grid-template-columns: 1fr 1fr; }
+  .actions.ck button { min-width: 0; flex-wrap: wrap; }
+  .ck-imp { flex-wrap: wrap; }
+  .coms { flex-wrap: wrap; }
   #modal .box { padding: 14px; }
 }

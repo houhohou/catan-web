@@ -426,6 +426,55 @@ $('#bank').addEventListener('click', () => {
   else toast('내 차례에 주사위를 굴린 뒤 은행과 바꿀 수 있습니다.');
 });
 
+// ------------------------------------------------------------ 휴대폰 화면
+// 좁은 화면에서는 플레이어 정보·내 손패와 건설·기록·설정을 판 귀퉁이 버튼으로 열고 닫는다.
+
+function setSheet(name) {
+  const next = document.body.dataset.sheet === name ? '' : name || '';
+  if (next) document.body.dataset.sheet = next;
+  else delete document.body.dataset.sheet;
+  $('#m-shade').hidden = !next;
+  if (next === 'log') { const list = $('#live-log-list'); if (list) list.scrollTop = list.scrollHeight; }
+  hideTip();
+}
+$('#m-gear').addEventListener('click', () => setSheet('tools'));
+$('#m-seats').append('👥', h('small', {}, '유저'));
+$('#m-seats').addEventListener('click', () => setSheet('seats'));
+$('#m-side').addEventListener('click', () => setSheet('side'));
+$('#m-log').append('📜', h('small', {}, '기록'));
+$('#m-log').addEventListener('click', () => setSheet('log'));
+$('#m-shade').addEventListener('click', () => setSheet(''));
+$('#btn-stats').addEventListener('click', () => setSheet(''));
+$('#btn-home').addEventListener('click', () => setSheet(''));
+// 건설·거래 버튼을 누르면 판이 보이게 창을 닫는다
+$('#side').addEventListener('click', (ev) => {
+  if (document.body.dataset.sheet === 'side' && ev.target.closest('.actions button, .dev button:not(.info)')) setSheet('');
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && document.body.dataset.sheet) setSheet(''); });
+
+// 판 아래 한 줄: 내 카드 수와 지금 누를 큰 버튼 하나
+function renderMobileBar() {
+  const g = game;
+  const me = g.players[ME];
+  const myTurn = !spectate && g.waitingFor() === ME;
+  const inMain = myTurn && g.phase === 'main';
+  const keys = g.variant === 'ck' ? [...RES, ...COM] : RES;
+  const iconOf = (k) => RES_ICON[k] || COM_ICON[k];
+  const pend = g.variant === 'ck' && myTurn && g.phase === 'pending' ? g.pendingInfo() : null;
+  const main = pend?.optional
+    ? h('button', { class: 'primary', onclick: () => act(() => g.resolve(ME, null)) }, '기사 안 놓기')
+    : myTurn && g.phase === 'roll'
+      ? h('button', { class: 'primary', onclick: () => act(() => g.roll(ME)) }, '🎲 굴리기')
+      : h('button', { class: inMain ? 'primary' : '', disabled: !inMain, onclick: () => act(() => g.endTurn(ME)) }, inMain ? '⏭ 턴 종료' : spectate ? '관전 중' : '기다리는 중');
+  $('#m-bar').replaceChildren(
+    h('div', { class: 'm-hand', onclick: () => setSheet('side') }, keys.map((k) => h('span', { class: 'm-res' + (me.res[k] ? '' : ' zero') }, iconOf(k), h('b', {}, me.res[k])))),
+    main,
+  );
+  const total = g.cards(ME);
+  $('#m-side').replaceChildren(...rich('🃏'), h('small', {}, '내 패'), h('b', { class: 'n' + (total >= (g.handLimit ? g.handLimit(ME) : 7) ? ' warn' : '') }, total));
+  $('#m-side').classList.toggle('go', inMain);
+}
+
 // ------------------------------------------------------------ AI 진행
 
 function pump() {
@@ -480,6 +529,7 @@ function render() {
   renderBoard(litFresh);
   effects();
   renderSide();
+  renderMobileBar();
   renderSeats();
   refreshTip();
   renderBanner();
@@ -1001,7 +1051,20 @@ function renderLiveLog() {
     list,
   );
   list.scrollTop = list.scrollHeight;
+  // 휴대폰: 새 기록을 판 위쪽 가운데에 잠깐 띄운다
+  if (feedSeen === null || game.log.length < feedSeen) feedSeen = game.log.length;
+  else if (game.log.length > feedSeen) {
+    const fresh = game.log.slice(Math.max(feedSeen, game.log.length - 2));
+    feedSeen = game.log.length;
+    const feed = $('#m-feed');
+    feed.replaceChildren(...fresh.map((text) => h('div', { class: logKind(text) }, text.trimStart())));
+    feed.classList.add('show');
+    clearTimeout(feedTimer);
+    feedTimer = setTimeout(() => feed.classList.remove('show'), 3200);
+  }
 }
+let feedSeen = null;
+let feedTimer = null;
 
 // 점수 카드 설명 (마우스를 올리거나 누르면 보인다)
 const ROAD_TIP = '최장도로 (승점 +2)\n끊기지 않고 이어진 도로가 5칸 이상이고, 가장 긴 사람이 갖습니다.\n더 긴 길을 만든 사람이 나오면 카드가 넘어갑니다. 동점이면 먼저 가진 사람이 지킵니다.\n길 중간에 상대 마을·도시가 서면 거기서 끊깁니다.\n숫자는 지금 가장 길게 이어진 칸 수입니다.';
@@ -2034,6 +2097,10 @@ function seatPoint(p) {
   const el = document.querySelector(`.seat-badge[data-player="${Number(p)}"]`);
   if (!el) return null;
   const box = el.getBoundingClientRect();
+  if (!box.width) { // 휴대폰에서 플레이어 표시가 접혀 있으면 귀퉁이 버튼으로 보낸다
+    const b = $(Number(p) === ME && !spectate ? '#m-side' : '#m-seats').getBoundingClientRect();
+    return b.width ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : null;
+  }
   return { x: box.left + 36, y: box.top + box.height / 2 };
 }
 function bankPoint() {
