@@ -425,3 +425,61 @@ button[data-tip], .hot { cursor: pointer; }
 .die.big.event { display: grid; place-items: center; font-size: 34px; }
 .die.big.event .ic { width: 40px; height: 40px; }
 #dice-tray.pending > * { visibility: hidden; }
+
+/* 휴대폰 화면: 판을 가리지 않게 플레이어 표시를 판 아래로 내리고, 내 카드와 버튼을 기록보다 위에 둔다 */
+@media (max-width: 700px) {
+  #game { gap: 6px; padding: 6px; }
+  #board-wrap, #board-stage { display: contents; }
+  #topbar { order: 0; flex-direction: row; flex-wrap: wrap; gap: 5px; }
+  #banner { flex: 1 1 100%; min-height: 0; padding: 7px 10px; font-size: 14px; }
+  #tools { flex: 1 1 100%; gap: 4px; }
+  #tools button { flex: 1; padding: 4px 2px; font-size: 12px; }
+  #board-box { order: 1; --bh: calc((100vw - 12px) * 0.9); height: auto; display: flex; flex-direction: column; gap: 6px; }
+  #board { height: var(--bh); border-width: 4px; border-radius: 10px; }
+  #side { order: 2; gap: 6px; overflow: visible; }
+  #topbar, #board-box, #side, #live-log, #side > * { flex: none; }
+  #live-log { order: 3; height: 190px; }
+
+  /* 판 귀퉁이의 빈 바다에 작게 둔다 */
+  #dice-tray { top: 8px; left: 8px; right: auto; transform: none; gap: 4px; padding: 4px 6px; border-width: 2px; border-radius: 8px; }
+  #dice-tray .die { width: 24px; height: 24px; padding: 3px; gap: 1px; border-radius: 5px; border-bottom-width: 2px; }
+  #dice-sum { min-width: 20px; font-size: 16px; }
+  #bank { left: 8px; top: calc(var(--bh) - 54px); width: 44px; height: 46px; gap: 1px; padding: 2px; border-width: 2px; border-radius: 9px; }
+  #bank .ic { width: 22px; height: 22px; }
+  #bank small { font-size: 10px; }
+  /* 야만인 표시는 판을 가리지 않게 판 바로 아래에 둔다 */
+  #ck-hud { position: static; transform: none; gap: 3px; padding: 5px 9px; border-width: 2px; font-size: 12px; }
+  .hud-row { flex-wrap: wrap; gap: 4px 8px; }
+  #gain-pop { top: calc(var(--bh) - 46px); bottom: auto; padding: 5px 12px; font-size: 14px; }
+  #ck-hud:not([hidden]) ~ #gain-pop { top: calc(var(--bh) - 46px); bottom: auto; }
+  .actions.ck { grid-template-columns: 1fr 1fr; }
+  .actions.ck button { min-width: 0; flex-wrap: wrap; }
+  .ck-imp { flex-wrap: wrap; }
+  .coms { flex-wrap: wrap; }
+
+  /* 플레이어 표시: 판 아래에 두 칸씩 */
+  #seats { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 2px; pointer-events: auto; }
+  .seat-badge, .seat-badge.tl, .seat-badge.tr, .seat-badge.bl, .seat-badge.br { position: relative; inset: auto; width: auto; min-width: 0; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 3px 6px; padding: 5px 7px 5px 5px; border-width: 2px; border-radius: 10px; box-shadow: 0 0 0 1px #2a1f16, 0 2px 0 rgba(0, 0, 0, 0.35); }
+  .seat-badge.cur { box-shadow: 0 0 0 1px #2a1f16, 0 0 0 4px #ffd23f; }
+  .seat-badge.tl { order: 1; } .seat-badge.tr { order: 2; } .seat-badge.bl { order: 3; } .seat-badge.br { order: 4; }
+  .seat-badge .face { grid-row: 1; width: 30px; height: 30px; font-size: 17px; border-width: 3px; }
+  .seat-badge .name b { font-size: 13.5px; }
+  .seat-badge .lv:not(.me) { display: none; }
+  .seat-badge .score b { font-size: 22px; }
+  .seat-badge .counts { grid-column: 1 / 3; grid-row: 2; gap: 7px; font-size: 12px; }
+  .seat-badge .extras { grid-row: 3; }
+  .seat-badge .award { font-size: 9.5px; padding: 1px 4px; }
+  .seat-badge .bubble { font-size: 11px; padding: 4px 7px; }
+  .handrow, .seat-badge.tl .handrow, .seat-badge.tr .handrow, .seat-badge.bl .handrow, .seat-badge.br .handrow { position: static; grid-column: 3; grid-row: 2; justify-self: end; min-height: 0; padding: 2px 6px; border-radius: 6px; background: #2a1f16; }
+  .handrow.warn { background: #b3261e; box-shadow: none; }
+  .handrow .hn { min-width: 0; margin-right: 4px; font-size: 14px; }
+  .handrow .hc { width: 10px; height: 14px; border-width: 1px; margin-left: 0 !important; }
+  .handrow .hc ~ .hc, .handrow .none { display: none; }
+
+  /* 내 카드와 버튼 */
+  .card { padding: 8px; }
+  .hand { gap: 6px; }
+  .actions button { padding: 7px 4px; }
+  .actions button.wide { padding: 9px; }
+  #modal .box { padding: 14px; }
+}
