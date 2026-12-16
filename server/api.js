@@ -118,7 +118,7 @@ export function createApi(rooms, { headers = {}, trustProxy = true } = {}) {
 
     if (!code) {
       if (!allowCreate(ip)) return json(429, { ok: false, error: '방을 너무 많이 만들었습니다. 잠시 뒤에 다시 해 주세요.' });
-      return reply(rooms.create({ variant: body.variant, players: body.players, level: body.level, name: body.name }));
+      return reply(rooms.create({ variant: body.variant, players: body.players, level: body.level, name: body.name, scenario: body.scenario }));
     }
     switch (verb) {
       case 'join':

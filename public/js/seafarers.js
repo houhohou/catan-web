@@ -1,6 +1,9 @@
 // 바다 확장: 공식 첫 시나리오 "새로운 해안을 향하여" 규칙 엔진.
 import { Game, RES, COSTS, fmtHand, iga } from './game.js';
 import { buildOfficialSeaBoard } from './official-seafarers-board.js';
+import { buildScenarioBoard, SCENARIOS, SCENARIO_KO, SCENARIO_VP } from './seafarers-scenarios.js';
+
+export { SCENARIOS, SCENARIO_KO };
 
 export { buildOfficialSeaBoard as buildSeaBoard };
 
@@ -13,8 +16,16 @@ export class SeafarersGame extends Game {
   constructor(options = {}) {
     super(options);
     this.variant = 'seafarers';
-    this.targetVP = 14;
-    this.board = buildOfficialSeaBoard(this.rng, this.n);
+    // 시나리오: shores(새로운 해안으로), four(네 개의 섬), fog(안개 섬), desert(사막을 건너)
+    this.scenario = SCENARIOS.includes(options.scenario) ? options.scenario : 'shores';
+    this.targetVP = SCENARIO_VP[this.scenario];
+    this.board = this.scenario === 'shores' ? buildOfficialSeaBoard(this.rng, this.n) : buildScenarioBoard(this.scenario, this.rng, this.n);
+    // 안개 섬의 가려진 더미는 판이 아니라 게임에 둔다 (남에게 보내는 화면 정보에서 가리기 쉽게)
+    this.fogTerrain = this.board.fogTerrain || null;
+    this.fogNumbers = this.board.fogNumbers || null;
+    delete this.board.fogTerrain;
+    delete this.board.fogNumbers;
+    this.goldReturn = null;
     this.robber = this.board.robberStartId;
     this.pirate = this.board.pirateStartId;
     this.ships = {};
@@ -28,7 +39,8 @@ export class SeafarersGame extends Game {
       p.settledIslands = [];
     });
     this.log = [];
-    this.say(`항해사 확장 시작! ${this.name(this.current)}부터 큰 섬에 마을을 놓습니다.`);
+    const where = { shores: '큰 섬에', four: '원하는 섬에', fog: '위쪽이나 아래쪽 섬에', desert: '사막 아래 본섬에' }[this.scenario];
+    this.say(`항해사 확장 「${SCENARIO_KO[this.scenario]}」 시작! ${this.name(this.current)}부터 ${where} 마을을 놓습니다.`);
   }
 
   vertexIslands(v) {
@@ -36,7 +48,7 @@ export class SeafarersGame extends Game {
   }
   vertexHasLand(v) { return this.vertexIslands(v).length > 0; }
   edgeHasSea(e) { return this.board.edges[e].hexes.some((id) => this.board.hexes[id].terrain === 'sea'); }
-  edgeHasLand(e) { return this.board.edges[e].hexes.some((id) => this.board.hexes[id].terrain !== 'sea'); }
+  edgeHasLand(e) { return this.board.edges[e].hexes.some((id) => this.board.hexes[id].island !== null); }
   edgeAtPirate(e) { return this.board.edges[e].hexes.includes(this.pirate); }
 
   waitingFor() {
@@ -45,12 +57,70 @@ export class SeafarersGame extends Game {
   }
   publicVP(p) { return super.publicVP(p) + this.players[p].specialVP; }
 
+  // 시작 마을을 놓을 수 있는 곳. 네 개의 섬은 어느 섬이든, 나머지는 본섬(구역 0)에만. 사막 너머 땅에 닿은 자리는 안 된다.
   legalSetupVertices() {
-    return Object.keys(this.board.vertices).filter((v) => this.vertexFree(v) && this.vertexIslands(v).includes(0));
+    return Object.keys(this.board.vertices).filter((v) => {
+      if (!this.vertexFree(v)) return false;
+      const islands = this.vertexIslands(v);
+      if (this.scenario === 'four') return islands.length > 0;
+      return islands.includes(0) && islands.every((id) => id === 0);
+    });
   }
   placeSetupSettlement(p, v) {
-    if (!this.legalSetupVertices().includes(v)) return fail('첫 마을은 큰 섬에 놓아야 합니다.');
-    return super.placeSetupSettlement(p, v);
+    if (!this.legalSetupVertices().includes(v)) return fail(this.scenario === 'four' ? '시작 마을은 땅에 놓아야 합니다.' : '시작 마을은 본섬에 놓아야 합니다.');
+    const result = super.placeSetupSettlement(p, v);
+    if (result.ok) {
+      // 네 개의 섬: 시작 마을을 놓은 섬이 내 고향 섬이다. 고향 섬에서는 특별 승점이 없다.
+      for (const id of this.vertexIslands(v)) if (id > 0 && !this.players[p].settledIslands.includes(id)) this.players[p].settledIslands.push(id);
+      this.explore(p, [v]);
+    }
+    return result;
+  }
+
+  // 안개 섬: 내 길이나 마을이 가려진 타일의 꼭짓점에 닿으면 그 타일을 뒤집는다.
+  // 땅이면 숫자를 올리고 그 자원 1장을 받는다. 금광이면 원하는 자원 1장을 고른다.
+  explore(p, verts) {
+    if (!this.fogTerrain) return;
+    const found = new Set();
+    for (const v of verts) for (const id of this.board.vertices[v].hexes) if (this.board.hexes[id].terrain === 'fog') found.add(id);
+    for (const id of found) {
+      const hex = this.board.hexes[id];
+      const terrain = this.fogTerrain.pop() || 'sea';
+      hex.terrain = terrain;
+      if (terrain === 'sea') {
+        this.say(`🌫 ${this.name(p)}: 안개를 걷어 보니 바다였습니다.`);
+        continue;
+      }
+      hex.island = 0;
+      hex.res = RES.includes(terrain) ? terrain : null;
+      hex.num = this.fogNumbers.pop() || null;
+      if (hex.res) {
+        const got = emptyHand();
+        if (this.bank[hex.res] > 0) {
+          this.bank[hex.res]--;
+          this.players[p].res[hex.res]++;
+          this.stats.gained[p]++;
+          got[hex.res] = 1;
+        }
+        this.say(`🌫 ${this.name(p)}: 안개 속에서 새 땅을 발견했습니다. (숫자 ${hex.num}) +${fmtHand(got)}`);
+      } else {
+        this.say(`🌫 ${this.name(p)}: 안개 속에서 금광을 발견했습니다. (숫자 ${hex.num})`);
+        this.goldFrom = { ...(this.goldFrom || {}), [p]: [...(this.goldFrom?.[p] || []), id] };
+        this.pendingGold[p] = (this.pendingGold[p] || 0) + 1;
+      }
+    }
+    if (this.pendingGold[p] === undefined) return;
+    if (this.players[p].isAI) this.autoClaimGold(p, this.pendingGold[p]);
+    else if (this.phase !== 'gold') {
+      this.goldReturn = this.phase;
+      this.phase = 'gold';
+    }
+  }
+  edgeEnds(e) { return [this.board.edges[e].a, this.board.edges[e].b]; }
+  buildRoad(p, e) {
+    const result = super.buildRoad(p, e);
+    if (result.ok) this.explore(p, this.edgeEnds(e));
+    return result;
   }
   setupRoutes() {
     if (!this.lastSetupVertex) return [];
@@ -85,6 +155,7 @@ export class SeafarersGame extends Game {
       this.current = this.setupOrder[this.setupIdx];
       this.phase = 'setupSettlement';
     }
+    this.explore(p, this.edgeEnds(e));
     return ok();
   }
 
@@ -133,6 +204,7 @@ export class SeafarersGame extends Game {
       this.rbLeft--;
       if (this.rbLeft <= 0 || (!this.legalRoads(p).length && !this.legalShips(p).length)) this.phase = this.rbReturn;
     }
+    this.explore(p, this.edgeEnds(e));
     this.updateLongest();
     this.checkWin();
     return ok();
@@ -225,7 +297,10 @@ export class SeafarersGame extends Game {
     delete this.pendingGold[p];
     this.stats.gained[p] += need;
     this.say(`  ${this.name(p)} 금광 +${fmtHand(cards)}`);
-    if (this.phase === 'gold' && !Object.keys(this.pendingGold).length) this.phase = 'main';
+    if (this.phase === 'gold' && !Object.keys(this.pendingGold).length) {
+      this.phase = this.goldReturn || 'main'; // 안개 속 금광은 발견한 때의 단계로 돌아간다
+      this.goldReturn = null;
+    }
     return ok();
   }
   roll(p, forced = null) {
@@ -251,7 +326,7 @@ export class SeafarersGame extends Game {
     return ok();
   }
   moveRobber(p, hexId, victim = null) {
-    if (this.board.hexes[hexId]?.terrain === 'sea') return fail('도둑은 땅 타일에만 놓을 수 있습니다.');
+    if (['sea', 'fog'].includes(this.board.hexes[hexId]?.terrain)) return fail('도둑은 땅 타일에만 놓을 수 있습니다.');
     return super.moveRobber(p, hexId, victim);
   }
   pirateVictims(p, hexId) {
@@ -317,6 +392,7 @@ export class SeafarersGame extends Game {
     this.shipBuiltOn[to] = this.turnNo;
     this.shipMoved = true;
     this.say(`${this.name(p)}: 배를 이동했습니다.`);
+    this.explore(p, this.edgeEnds(to));
     this.updateLongest();
     this.checkWin();
     return ok();

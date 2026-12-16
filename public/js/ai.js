@@ -85,6 +85,8 @@ function roadScore(game, p, e) {
       }
     }
   }
+  // 안개 섬: 가려진 타일에 닿는 길은 새 땅과 자원 1장을 줄 수 있어 값을 쳐 준다
+  if (game.fogTerrain?.length && [E.a, E.b].some((w) => game.board.vertices[w].hexes.some((id) => game.board.hexes[id].terrain === 'fog'))) best = Math.max(best, 3.2);
   return best + game.rng() * 0.3;
 }
 
@@ -302,7 +304,7 @@ function aiDiscard(game, p) {
 
 function aiRobber(game, p) {
   const smart = levelOf(game, p).smart;
-  const hexes = game.board.hexes.filter((h) => h.id !== game.robber && h.terrain !== 'sea');
+  const hexes = game.board.hexes.filter((h) => h.id !== game.robber && h.terrain !== 'sea' && h.terrain !== 'fog');
   const score = (h) => {
     let s = 0;
     for (const v of h.vertices) {

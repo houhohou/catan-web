@@ -524,3 +524,7 @@ button[data-tip], .hot { cursor: pointer; }
 .score.vp .win td { background: var(--paper-hi); font-weight: 800; }
 .score.vp .dot { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 50%; border: 2px solid #2a1f16; vertical-align: -1px; }
 @media (max-width: 700px) { .score.vp th { font-size: 10px; padding: 4px 3px; } .score.vp td { padding: 5px 3px; font-size: 13px; } }
+
+/* 항해사 시나리오 고르기: 두 칸씩 두 줄 */
+.scen .seg { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+.scen .seg button b { font-size: 15px; }

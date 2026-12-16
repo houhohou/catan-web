@@ -1,5 +1,5 @@
 import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand, iga } from './game.js';
-import { SeafarersGame } from './seafarers.js';
+import { SeafarersGame, SCENARIOS, SCENARIO_KO } from './seafarers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
 import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, KNIGHT_KO, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
 import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
@@ -79,10 +79,11 @@ function loadJSON(key) {
 function saveJSON(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장소를 못 쓰면 저장 없이 진행한다 */ }
 }
-const settings = { variant: 'base', players: 4, level: 'normal', speed: 'normal', sound: true };
+const settings = { variant: 'base', scenario: 'shores', players: 4, level: 'normal', speed: 'normal', sound: true };
 {
   const stored = loadJSON(SETTINGS_KEY) || {};
   if (VARIANT_KO[stored.variant]) settings.variant = stored.variant;
+  if (SCENARIOS.includes(stored.scenario)) settings.scenario = stored.scenario;
   if (stored.players === 3 || stored.players === 4) settings.players = stored.players;
   if (LEVEL_KO[stored.level]) settings.level = stored.level;
   if (SPEEDS[stored.speed]) settings.speed = stored.speed;
@@ -244,7 +245,7 @@ function netTradeButtons(give, get, sum, close) {
 }
 
 async function createRoom() {
-  const r = await api('rooms', { variant: settings.variant, players: settings.players, level: settings.level, name: settings.nick || '' });
+  const r = await api('rooms', { variant: settings.variant, scenario: settings.variant === 'seafarers' ? settings.scenario : undefined, players: settings.players, level: settings.level, name: settings.nick || '' });
   if (!r.ok) return toast(r.error);
   enterRoom(r);
   return undefined;
@@ -288,7 +289,7 @@ function renderLobby() {
     h('div', { class: 'row' },
       h('input', { class: 'txt', readonly: true, value: link, 'aria-label': '초대 주소', onclick: (ev) => ev.target.select() }),
       h('button', { onclick: copy }, '주소 복사')),
-    h('p', { class: 'sub' }, room ? `${VARIANT_KO[room.variant]} · ${room.n}인 · AI ${LEVEL_KO[room.level]}` : net.status === 'offline' ? '연결이 끊겼습니다. 다시 잇는 중…' : '연결하는 중…'),
+    h('p', { class: 'sub' }, room ? `${VARIANT_KO[room.variant]}${room.scenario ? ` 「${SCENARIO_KO[room.scenario] || ''}」` : ''} · ${room.n}인 · AI ${LEVEL_KO[room.level]}` : net.status === 'offline' ? '연결이 끊겼습니다. 다시 잇는 중…' : '연결하는 중…'),
     room ? h('div', { class: 'seats' }, room.seats.map((s, i) =>
       h('div', { class: 'seat' + (s ? '' : ' empty') },
         h('i', { style: `background:${PLAYER_PALETTES[i].fill}` }),
@@ -302,9 +303,9 @@ function renderLobby() {
 
 // ------------------------------------------------------------ 시작
 
-function newGame(variant, n, level, seed) {
+function newGame(variant, n, level, seed, scenario = 'shores') {
   const GameType = GAME_TYPES[variant] || Game;
-  return new GameType({ numPlayers: n, rng: seed ? mulberry32(seed) : Math.random, humans: spectate ? [] : [ME], aiLevel: level });
+  return new GameType({ numPlayers: n, rng: seed ? mulberry32(seed) : Math.random, humans: spectate ? [] : [ME], aiLevel: level, scenario });
 }
 
 function enterGame() {
@@ -331,10 +332,10 @@ function enterGame() {
   pump();
 }
 
-function startGame(n, seed, variant = 'base', level = 'normal') {
+function startGame(n, seed, variant = 'base', level = 'normal', scenario = 'shores') {
   leaveNet();
   spectate = new URLSearchParams(location.search).has('spectate');
-  game = newGame(VARIANT_KO[variant] ? variant : 'base', n, LEVEL_KO[level] ? level : 'normal', seed);
+  game = newGame(VARIANT_KO[variant] ? variant : 'base', n, LEVEL_KO[level] ? level : 'normal', seed, SCENARIOS.includes(scenario) ? scenario : 'shores');
   enterGame();
 }
 
@@ -398,6 +399,12 @@ function renderStart() {
       ['seafarers', '⛵ 항해사 확장', '배·해적·금광 · 승점 14점'],
       ['ck', '🏰 도시와 기사', '기사·야만인·대도시 · 승점 13점'],
     ])),
+    settings.variant === 'seafarers' ? h('div', { class: 'opt' }, h('h3', {}, '항해사 시나리오 (공식 지도)'), h('div', { class: 'scen' }, seg('scenario', [
+      ['shores', '1. 새로운 해안으로', '큰 섬에서 작은 섬으로 · 14점'],
+      ['four', '2. 네 개의 섬', '어느 섬에서든 시작 · 13점'],
+      ['fog', '3. 안개 섬', '가려진 타일을 배로 발견 · 12점'],
+      ['desert', '4. 사막을 건너', '사막 너머와 작은 섬 · 14점'],
+    ]))) : null,
     h('div', { class: 'opt' }, h('h3', {}, '인원'), seg('players', [
       [3, '3인', '나 + AI 2명'],
       [4, '4인', '나 + AI 3명'],
@@ -407,7 +414,7 @@ function renderStart() {
       ['normal', '보통', '기본 실력'],
       ['hard', '어려움', '빈틈없는 운영'],
     ])),
-    h('button', { class: 'primary start-go', onclick: () => startGame(settings.players, 0, settings.variant, settings.level) }, '혼자 시작 (나 vs AI)'),
+    h('button', { class: 'primary start-go', onclick: () => startGame(settings.players, 0, settings.variant, settings.level, settings.scenario) }, '혼자 시작 (나 vs AI)'),
     multiSection(),
   ].filter(Boolean));
 }
@@ -598,7 +605,7 @@ function hotspots() {
       if (game.variant === 'seafarers') return { routes: game.setupRoutes(), onRoute: (x) => act(() => game.placeSetupRoute(ME, x.edge)) };
       return { e: game.setupRoads(), onE: (e) => act(() => game.placeSetupRoad(ME, e)) };
     case 'moveRobber':
-      return { hx: game.board.hexes.filter((x) => x.id !== game.robber && x.terrain !== 'sea').map((x) => x.id), onH: onRobberHex };
+      return { hx: game.board.hexes.filter((x) => x.id !== game.robber && x.terrain !== 'sea' && x.terrain !== 'fog').map((x) => x.id), onH: onRobberHex };
     case 'movePirate':
       return { hx: game.board.hexes.filter((x) => x.terrain === 'sea' && x.id !== game.pirate).map((x) => x.id), onH: onPirateHex };
     case 'roadBuilding':
@@ -687,13 +694,43 @@ function renderBoard(litFresh = false) {
     }
   }
 
-  // 항구
+  // 타일
+  for (const hex of B.hexes) {
+    const pts = hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
+    const cx = hex.x * S;
+    const cy = hex.y * S;
+    svg.append(s('polygon', {
+      points: pts,
+      fill: hex.terrain === 'fog' ? '#f3efe2' : tileFill(hex.terrain),
+      stroke: '#f1e2b6',
+      'stroke-width': 2.6,
+      'stroke-linejoin': 'round',
+      class: 'board-tile',
+    }));
+    if (hex.terrain === 'fog') {
+      svg.append(s('text', { x: cx, y: cy + 14, 'text-anchor': 'middle', 'font-size': 40, 'font-weight': 800, fill: '#8d8672', 'data-tip': '가려진 타일\n내 배나 도로가 이 타일의 꼭짓점에 닿으면 뒤집힙니다.\n땅이면 그 자원 1장을 받습니다. 바다일 수도 있습니다.' }, '?'));
+      continue;
+    }
+    drawArt(hex.terrain, cx, cy, hex.id % 2 === 1);
+    if (hex.num) {
+      const red = hex.num === 6 || hex.num === 8;
+      svg.append(
+        s('circle', { cx, cy: cy + 4, r: 18, fill: '#f8e9bd', stroke: '#4d3820', 'stroke-width': 2.2, 'data-tip': `숫자 ${hex.num}\n주사위 합이 ${hex.num}이면 이 타일에 닿은 마을·도시가 ${hex.terrain === 'gold' ? '원하는 자원' : RES_KO[hex.res] || '자원'}을 받습니다.\n36번에 ${PIPS[hex.num]}번꼴로 나옵니다. 아래 점이 많을수록 자주 나옵니다.` }),
+        s('circle', { cx, cy: cy + 4, r: 14.5, fill: 'none', stroke: '#b79b62', 'stroke-width': 1, 'stroke-dasharray': '2 3' }),
+        s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, fill: red ? '#c62828' : '#21170d' }, hex.num),
+        s('text', { x: cx, y: cy + 18, 'text-anchor': 'middle', 'font-size': 7, 'font-weight': 700, fill: red ? '#c62828' : '#4b371d' }, '•'.repeat(PIPS[hex.num])),
+      );
+    }
+  }
+
+  // 항구 (모든 타일 위에 그린다. 바다 타일이 항구를 덮지 않게)
   for (const port of B.ports) {
     const mx = port.x * S;
     const my = port.y * S;
     const center = B.mainCenter || { x: 0, y: 0 };
-    const dx = port.x - center.x;
-    const dy = port.y - center.y;
+    // 섬이 여럿인 지도는 항구마다 바다 쪽 방향이 적혀 있다
+    const dx = port.dx ?? port.x - center.x;
+    const dy = port.dy ?? port.y - center.y;
     const len = Math.hypot(dx, dy) || 1;
     const lx = mx + (dx / len) * S * 0.62;
     const ly = my + (dy / len) * S * 0.62;
@@ -711,31 +748,6 @@ function renderBoard(litFresh = false) {
       svg.append(
         s('text', { x: lx, y: ly - 1, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#333' }, '2:1'),
         iconAt(port.type, lx - 7.5, ly + 1, 15),
-      );
-    }
-  }
-
-  // 타일
-  for (const hex of B.hexes) {
-    const pts = hex.vertices.map((key) => P(B.vertices[key]).join(',')).join(' ');
-    const cx = hex.x * S;
-    const cy = hex.y * S;
-    svg.append(s('polygon', {
-      points: pts,
-      fill: tileFill(hex.terrain),
-      stroke: '#f1e2b6',
-      'stroke-width': 2.6,
-      'stroke-linejoin': 'round',
-      class: 'board-tile',
-    }));
-    drawArt(hex.terrain, cx, cy, hex.id % 2 === 1);
-    if (hex.num) {
-      const red = hex.num === 6 || hex.num === 8;
-      svg.append(
-        s('circle', { cx, cy: cy + 4, r: 18, fill: '#f8e9bd', stroke: '#4d3820', 'stroke-width': 2.2, 'data-tip': `숫자 ${hex.num}\n주사위 합이 ${hex.num}이면 이 타일에 닿은 마을·도시가 ${hex.terrain === 'gold' ? '원하는 자원' : RES_KO[hex.res] || '자원'}을 받습니다.\n36번에 ${PIPS[hex.num]}번꼴로 나옵니다. 아래 점이 많을수록 자주 나옵니다.` }),
-        s('circle', { cx, cy: cy + 4, r: 14.5, fill: 'none', stroke: '#b79b62', 'stroke-width': 1, 'stroke-dasharray': '2 3' }),
-        s('text', { x: cx, y: cy + 9, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, fill: red ? '#c62828' : '#21170d' }, hex.num),
-        s('text', { x: cx, y: cy + 18, 'text-anchor': 'middle', 'font-size': 7, 'font-weight': 700, fill: red ? '#c62828' : '#4b371d' }, '•'.repeat(PIPS[hex.num])),
       );
     }
   }
@@ -1214,7 +1226,7 @@ function renderSide() {
     { class: 'card' },
     h('div', { class: 'card-title' },
       h('h4', {}, spectate ? '관전 모드' : '내 손패'),
-      h('span', { class: 'goal' }, `${VARIANT_KO[g.variant] || ''} · 목표 ${g.targetVP}점`),
+      h('span', { class: 'goal' }, `${g.variant === 'seafarers' ? SCENARIO_KO[g.scenario] || VARIANT_KO[g.variant] : VARIANT_KO[g.variant] || ''} · 목표 ${g.targetVP}점`),
       g.variant === 'ck'
         ? h('button', { class: 'info', onclick: openCkHelp }, '규칙 설명')
         : h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
@@ -2163,7 +2175,7 @@ function placeBank() {
   const box = $('#board-box').getBoundingClientRect();
   if (!ctm || !box.width) return;
   const B = game.board;
-  const land = new Set(B.hexes.filter((x) => x.terrain !== 'sea').map((x) => x.id));
+  const land = new Set(B.hexes.filter((x) => x.terrain !== 'sea' && x.terrain !== 'fog').map((x) => x.id));
   const at = (x, y) => new DOMPoint(x * S, y * S).matrixTransform(ctm);
   const pts = [
     ...Object.values(B.vertices).filter((v) => v.hexes.some((id) => land.has(id))).map((v) => at(v.x, v.y)),
@@ -2390,7 +2402,7 @@ function toast(msg) {
 {
   const q = new URLSearchParams(location.search);
   const n = Number(q.get('players'));
-  if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0, q.get('variant') || 'base', q.get('level') || 'normal');
+  if (n === 3 || n === 4) startGame(n, Number(q.get('seed')) || 0, q.get('variant') || 'base', q.get('level') || 'normal', q.get('scenario') || 'shores');
   else {
     // 다른 게임 화면에서 넘어온 링크(?variant=...)면 그 게임을 골라 둔다
     if (VARIANT_KO[q.get('variant')]) {

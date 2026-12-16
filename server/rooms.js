@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Game, iga } from '../public/js/game.js';
-import { SeafarersGame } from '../public/js/seafarers.js';
+import { SeafarersGame, SCENARIOS } from '../public/js/seafarers.js';
 import { CitiesKnightsGame } from '../public/js/cities-knights.js';
 import { aiStep, aiEvaluateTrade } from '../public/js/ai.js';
 import { TilesGame, validId } from '../public/js/tiles/engine.js';
@@ -108,7 +108,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
 
   function lobby(room) {
     return {
-      code: room.code, variant: room.variant, n: room.n, level: room.level, started: !!room.game,
+      code: room.code, variant: room.variant, scenario: room.scenario || null, n: room.n, level: room.level, started: !!room.game,
       seats: room.seats.map((s) => (s ? { name: s.name, online: s.streams.size > 0 } : null)),
     };
   }
@@ -131,6 +131,9 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
       });
       data.devDeck = data.devDeck.map(() => 'hidden');
       if (data.decks) for (const t of Object.keys(data.decks)) data.decks[t] = data.decks[t].map(() => 'hidden');
+      // 안개 섬: 아직 뒤집지 않은 타일과 숫자는 아무에게도 보내지 않는다
+      if (data.fogTerrain) data.fogTerrain = data.fogTerrain.map(() => 'hidden');
+      if (data.fogNumbers) data.fogNumbers = data.fogNumbers.map(() => 0);
       if (data.lastSteal && data.lastSteal.from !== seat && data.lastSteal.to !== seat) delete data.lastSteal;
     }
     msg.state = data;
@@ -202,12 +205,15 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     bump(room);
   }
 
-  function create({ variant, players, level, name } = {}) {
+  function create({ variant, players, level, name, scenario } = {}) {
     if (!TYPES[variant]) return fail('게임 종류가 올바르지 않습니다.');
     if (!SEATS[variant].includes(players)) return fail(`인원은 ${SEATS[variant].join(', ')}명 중에서 고르세요.`);
     if (!LEVELS.includes(level)) return fail('난이도가 올바르지 않습니다.');
+    // 시나리오는 항해사에만 있다. 허용 목록에 있는 이름만 받는다.
+    if (scenario !== undefined && scenario !== null && !(variant === 'seafarers' && SCENARIOS.includes(scenario))) return fail('시나리오가 올바르지 않습니다.');
+    const scen = variant === 'seafarers' ? scenario || 'shores' : null;
     if (rooms.size >= LIMITS.rooms) return fail('지금은 방이 너무 많습니다. 잠시 뒤에 다시 해 주세요.', 503);
-    const room = { code: newCode(), variant, n: players, level, seats: Array(players).fill(null), game: null, version: 1, touched: now(), aiTimer: null };
+    const room = { code: newCode(), variant, scenario: scen, n: players, level, seats: Array(players).fill(null), game: null, version: 1, touched: now(), aiTimer: null };
     room.seats[0] = newSeat(cleanName(name));
     rooms.set(room.code, room);
     scheduleSave();
@@ -233,7 +239,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     if (seat !== 0) return fail('방을 만든 사람만 시작할 수 있습니다.', 403);
     if (room.game) return fail('이미 시작했습니다.', 409);
     const humans = room.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
-    const g = new TYPES[room.variant]({ numPlayers: room.n, humans, aiLevel: room.level });
+    const g = new TYPES[room.variant]({ numPlayers: room.n, humans, aiLevel: room.level, scenario: room.scenario });
     for (const i of humans) {
       g.players[i].name = room.seats[i].name;
       g.players[i].avatar = AVATARS[i];
@@ -419,7 +425,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
     if (!dataDir) return;
     try {
       const list = [...rooms.values()].map((r) => ({
-        code: r.code, variant: r.variant, n: r.n, level: r.level, touched: r.touched,
+        code: r.code, variant: r.variant, scenario: r.scenario || null, n: r.n, level: r.level, touched: r.touched,
         seats: r.seats.map((s) => (s ? { name: s.name, token: s.token } : null)),
         state: r.game ? r.game.serialize() : null,
       }));
@@ -438,7 +444,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
       const list = JSON.parse(fs.readFileSync(path.join(dataDir, 'rooms.json'), 'utf8'));
       for (const r of list) {
         if (!TYPES[r.variant] || rooms.size >= LIMITS.rooms) continue;
-        const room = { code: r.code, variant: r.variant, n: r.n, level: r.level, version: 1, touched: r.touched || now(), aiTimer: null, game: null };
+        const room = { code: r.code, variant: r.variant, scenario: SCENARIOS.includes(r.scenario) ? r.scenario : null, n: r.n, level: r.level, version: 1, touched: r.touched || now(), aiTimer: null, game: null };
         room.seats = r.seats.map((s) => (s ? { name: s.name, token: s.token, human: true, streams: new Set(), lastSeen: now() } : null));
         if (r.state) room.game = new TYPES[r.variant]({ numPlayers: r.n, humans: [] }).restore(r.state);
         rooms.set(room.code, room);
