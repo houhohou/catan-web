@@ -1944,6 +1944,40 @@ function openStats() {
   openModal('stats', '📊 통계', (close) => h('div', {}, statsView(), h('button', { onclick: close }, '닫기')));
 }
 
+// 끝났을 때: 사람마다 승점이 어디서 나왔는지 표로 보여 준다. 아무도 못 받은 칸은 뺀다.
+function scoreTable() {
+  const g = game;
+  const ck = g.variant === 'ck';
+  const count = (p, type) => Object.values(g.buildings).filter((b) => b.owner === p && b.type === type).length;
+  const cols = [
+    ['마을', (p) => count(p, 'settlement')],
+    ['도시', (p) => count(p, 'city') * 2],
+    [g.variant === 'seafarers' ? '최장교역로' : '최장도로', (p) => (g.longestHolder === p ? 2 : 0)],
+    ['최대기사단', (p) => (g.armyHolder === p ? 2 : 0)],
+    ['점수 카드', (p) => g.vpCards(p) + (ck ? g.players[p].vp.length : 0)],
+    ['새 섬', (p) => g.players[p].specialVP || 0],
+    ['대도시', (p) => (ck ? 2 * TRACKS.filter((t) => g.metro[t]?.owner === p).length : 0)],
+    ['수호자', (p) => (ck ? g.players[p].defender : 0)],
+    ['상인', (p) => (ck && g.merchant?.owner === p ? 1 : 0)],
+  ];
+  const rows = g.players.map((pl, p) => {
+    const parts = cols.map(([, fn]) => fn(p));
+    const total = g.totalVP(p);
+    return { pl, p, parts, total, rest: total - parts.reduce((a, b) => a + b, 0) };
+  }).sort((a, b) => (b.p === g.winner) - (a.p === g.winner) || b.total - a.total);
+  const shown = cols.map((_, i) => rows.some((r) => r.parts[i] > 0));
+  const hasRest = rows.some((r) => r.rest !== 0);
+  return h('div', { class: 'vp-wrap' },
+    h('p', { class: 'stat-title' }, `승점 계산 (목표 ${g.targetVP}점)`),
+    h('table', { class: 'score vp' },
+      h('tr', {}, h('th', {}, '사람'), cols.map(([name], i) => (shown[i] ? h('th', {}, name) : null)), hasRest ? h('th', {}, '기타') : null, h('th', {}, '합계')),
+      rows.map((r) => h('tr', { class: r.p === g.winner ? 'win' : '' },
+        h('td', {}, h('i', { class: 'dot', style: `background:${PLAYER_PALETTES[r.p].fill}` }), r.pl.name),
+        r.parts.map((n, i) => (shown[i] ? h('td', {}, n || '·') : null)),
+        hasRest ? h('td', {}, r.rest || '·') : null,
+        h('td', {}, h('b', {}, r.total))))));
+}
+
 function openGameOver() {
   const g = game;
   const won = g.winner === ME && !spectate;
@@ -1953,6 +1987,7 @@ function openGameOver() {
       'div',
       {},
       h('p', { class: 'sub' }, `${VARIANT_KO[g.variant] || ''} · ${g.n}인 · ${Math.ceil(g.turnNo / g.n)}라운드`),
+      scoreTable(),
       statsView(),
       h('div', { class: 'row' },
         net ? null : h('button', { class: 'primary', onclick: () => startGame(g.n, 0, g.variant, level) }, '같은 설정으로 다시'),

@@ -515,3 +515,12 @@ button[data-tip], .hot { cursor: pointer; }
   .coms { flex-wrap: wrap; }
   #modal .box { padding: 14px; }
 }
+
+/* 끝났을 때 승점 계산표 */
+.vp-wrap { overflow-x: auto; }
+.score.vp th, .score.vp td { text-align: center; white-space: nowrap; }
+.score.vp th:first-child, .score.vp td:first-child { text-align: left; }
+.score.vp td:last-child b { font-size: 18px; color: #7a2e1c; }
+.score.vp .win td { background: var(--paper-hi); font-weight: 800; }
+.score.vp .dot { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 50%; border: 2px solid #2a1f16; vertical-align: -1px; }
+@media (max-width: 700px) { .score.vp th { font-size: 10px; padding: 4px 3px; } .score.vp td { padding: 5px 3px; font-size: 13px; } }
