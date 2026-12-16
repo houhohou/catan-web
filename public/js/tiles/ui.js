@@ -229,7 +229,13 @@ function onRoomStatus(status, error) {
 function onRoomMessage(msg) {
   if (!net || msg.type !== 'state') return;
   if (msg.room.variant !== 'tiles') {
+    const { code, token, seat } = net;
     leaveNet(true);
+    if (msg.room.variant === 'blackjack') { // 블랙잭 방이면 자리를 그 화면으로 넘겨 준다
+      saveJSON('bj-room-v1', { code, token, seat });
+      location.href = `blackjack.html?room=${code}`;
+      return;
+    }
     showStart();
     toast('이 초대 코드는 카탄 방입니다. 카탄 화면에서 들어가세요.');
     return;

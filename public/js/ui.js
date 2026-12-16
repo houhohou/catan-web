@@ -154,6 +154,15 @@ function onRoomStatus(status, error) {
 
 function onRoomMessage(msg) {
   if (!net || msg.type !== 'state') return;
+  // 다른 게임의 방이면 자리를 그 게임 화면으로 넘겨 준다
+  const elsewhere = { tiles: ['tiles-room-v1', 'tiles.html'], blackjack: ['bj-room-v1', 'blackjack.html'] }[msg.room.variant];
+  if (elsewhere) {
+    const { code, token, seat } = net;
+    leaveNet(true);
+    saveJSON(elsewhere[0], { code, token, seat });
+    location.href = `${elsewhere[1]}?room=${code}`;
+    return;
+  }
   net.room = msg.room;
   net.targets = msg.targets || {};
   net.lastV = msg.v;

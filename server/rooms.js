@@ -10,9 +10,11 @@ import { CitiesKnightsGame } from '../public/js/cities-knights.js';
 import { aiStep, aiEvaluateTrade } from '../public/js/ai.js';
 import { TilesGame, validId } from '../public/js/tiles/engine.js';
 import { tilesAiStep } from '../public/js/tiles/ai.js';
+import { BlackjackGame } from '../public/js/blackjack/engine.js';
+import { blackjackAiStep } from '../public/js/blackjack/ai.js';
 
-const TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame, tiles: TilesGame };
-const SEATS = { base: [3, 4], seafarers: [3, 4], ck: [3, 4], tiles: [2, 3, 4] }; // 게임마다 가능한 인원
+const TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame, tiles: TilesGame, blackjack: BlackjackGame };
+const SEATS = { base: [3, 4], seafarers: [3, 4], ck: [3, 4], tiles: [2, 3, 4], blackjack: [2, 3, 4] }; // 게임마다 가능한 인원
 const LEVELS = ['easy', 'normal', 'hard'];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 헷갈리는 글자(I, L, O, 0, 1)는 뺀다
 const AVATARS = ['🙂', '😎', '🤠', '🧐'];
@@ -24,6 +26,7 @@ const ACTIONS = {
   buildRoad: 1, buildShip: 1, moveShip: 2, buildSettlement: 1, buildCity: 1, buyDev: 0,
   playKnight: 0, playRoadBuilding: 0, playYearOfPlenty: 2, playMonopoly: 1, bankTrade: 2, respondTrade: 1, claimGold: 1, endTurn: 0,
   playTurn: 1, drawTile: 0, draftTurn: 1, // 숫자 타일 게임
+  bet: 1, hit: 0, stand: 0, double: 0, split: 0, nextRound: 0, // 블랙잭 (카드는 서버가 뽑는다)
   resolve: 1, improve: 1, buildKnight: 1, activateKnight: 1, promoteKnight: 1, moveKnight: 2, chaseRobber: 1, buildWall: 1, playProgress: 2, discardProgress: 1,
 };
 
@@ -173,7 +176,7 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
         const offer = g.pendingTrade; // 끊긴 사람에게 온 제안은 AI 기준으로 답한다
         return g.respondTrade(w, aiEvaluateTrade(g, w, offer.from, offer.give, offer.get)).ok;
       }
-      return g.variant === 'tiles' ? tilesAiStep(g) : aiStep(g);
+      return g.variant === 'tiles' ? tilesAiStep(g) : g.variant === 'blackjack' ? blackjackAiStep(g) : aiStep(g);
     });
     return moved === true;
   }

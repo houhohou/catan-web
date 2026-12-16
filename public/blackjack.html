@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>블랙잭 · 나 vs 딜러 · 친구와 함께</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="blackjack.css">
+</head>
+<body class="bj-page">
+  <section id="start">
+    <div class="start-card">
+      <div class="logo" aria-hidden="true"><i class="mini">A</i><i class="mini red">K</i></div>
+      <h1>블랙잭</h1>
+      <p class="sub">21에 가깝게 모아 딜러를 이기세요 · 가짜 칩으로만 합니다</p>
+      <nav class="games" aria-label="게임 고르기">
+        <a href="./?variant=base" data-variant="base">🏝 카탄 오리지널</a>
+        <a href="./?variant=seafarers" data-variant="seafarers">⛵ 항해사 확장</a>
+        <a href="./?variant=ck" data-variant="ck">🏰 도시와 기사</a>
+        <a href="tiles.html">🔢 숫자 타일</a>
+        <a href="blackjack.html" class="here" aria-current="page">🃏 블랙잭</a>
+      </nav>
+      <div id="start-panel"></div>
+    </div>
+  </section>
+
+  <main id="bgame" hidden>
+    <div id="topbar">
+      <div id="banner"></div>
+      <button id="m-gear" class="m-only" type="button" aria-label="메뉴">⚙️</button>
+      <div id="tools">
+        <button id="btn-log">🧾 기록</button>
+        <button id="btn-rules">📖 규칙</button>
+        <button id="btn-home" title="처음 화면 (게임은 자동 저장됩니다)">🏠 처음</button>
+      </div>
+    </div>
+    <section id="felt" aria-label="탁자">
+      <div id="dealer"></div>
+      <div id="others"></div>
+      <div id="mine"></div>
+    </section>
+    <section id="bar"></section>
+  </main>
+
+  <div id="m-shade" hidden></div>
+  <div id="modal" hidden></div>
+  <div id="toast" hidden></div>
+  <script type="module" src="js/blackjack/ui.js"></script>
+</body>
+</html>

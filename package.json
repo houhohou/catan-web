@@ -1,12 +1,12 @@
 {
   "name": "catan-web",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "카탄 웹게임: 오리지널, 항해사 확장, 도시와 기사 (3~4인, 나 vs AI)",
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/rules.js && node test/expansion.js && node test/features.js && node test/sim.js && node test/sea-sim.js && node test/ck.js && node test/ck-sim.js && node test/tiles.js && node test/rooms.js"
+    "test": "node test/rules.js && node test/expansion.js && node test/features.js && node test/sim.js && node test/sea-sim.js && node test/ck.js && node test/ck-sim.js && node test/tiles.js && node test/blackjack.js && node test/rooms.js"
   },
   "engines": {
     "node": ">=18"

@@ -332,3 +332,39 @@ await t('숫자 타일 게임도 방에서 된다: 2인 가능, 남의 손은 �
   assert.deepEqual(g.invariants(), []);
 });
 console.log('숫자 타일 방 테스트 통과');
+
+await t('블랙잭도 방에서 된다: 딜러의 가려진 카드는 안 보이고, 카드는 서버가 뽑고, 남의 차례에는 못 둔다', () => {
+  const rooms = createRooms({ aiDelay: 1e9 });
+  assert.equal(rooms.create({ variant: 'blackjack', players: 5, level: 'normal', name: 'x' }).ok, false);
+  const a = rooms.create({ variant: 'blackjack', players: 3, level: 'normal', name: '민수' });
+  assert.ok(a.ok);
+  const b = rooms.join(a.code, '지영');
+  assert.ok(rooms.start(a.code, a.token).ok);
+  const g = rooms._room(a.code).game;
+  assert.equal(g.players[2].isAI, true, '빈자리는 AI');
+  assert.equal(rooms.action(a.code, b.token, 'bet', [100]).ok, false, '남의 차례');
+  for (const bad of [[], ['100'], [15], [100000], [-10], [{ amount: 100 }], [null]]) assert.equal(rooms.action(a.code, a.token, 'bet', bad).ok, false);
+  for (const name of ['draw', 'deal', 'finishRound', 'restore', 'advance', 'say']) assert.equal(rooms.action(a.code, a.token, name, []).ok, false, name);
+  assert.ok(rooms.action(a.code, a.token, 'bet', [100]).ok);
+  assert.ok(rooms.action(a.code, b.token, 'bet', [50, 999]).ok, '남는 인자는 버린다');
+  rooms.settle(a.code); // AI가 건다
+  assert.notEqual(g.phase, 'bet');
+  const view = rooms.view(a.code, b.token).state;
+  assert.ok(view.shoe.every((x) => x === -1));
+  if (g.phase === 'play') {
+    assert.equal(view.dealer.cards[1], -1);
+    assert.ok(g.dealer.cards[1] >= 0);
+    const turn = g.current === 0 ? a : b;
+    const other = g.current === 0 ? b : a;
+    assert.equal(rooms.action(a.code, other.token, 'stand', []).ok, false);
+    assert.ok(rooms.action(a.code, turn.token, 'stand', []).ok);
+  }
+  // 둘 다 끊기면 AI가 이번 판은 끝내지만, 다음 판으로는 넘기지 않는다
+  g.players.forEach((p) => { p.isAI = true; });
+  rooms.settle(a.code);
+  assert.equal(g.phase, 'done');
+  assert.equal(g.round, 1);
+  assert.deepEqual(g.invariants(), []);
+  assert.equal(g.players[0].chips + g.players[0].net * -1, 1000);
+});
+console.log('블랙잭 방 테스트 통과');
