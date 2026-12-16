@@ -540,6 +540,7 @@ function render() {
   renderSide();
   renderMobileBar();
   renderSeats();
+  placeBank();
   refreshTip();
   renderBanner();
   renderCkHud();
@@ -2151,6 +2152,50 @@ function bankPoint() {
   const box = $('#bank').getBoundingClientRect();
   return box.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
 }
+// 은행 버튼이 땅(마을 자리)이나 항구를 가리지 않게, 판 왼쪽·오른쪽 가장자리에서 가장 빈 바다를 찾아 옮긴다.
+// 휴대폰에서는 귀퉁이에 고정이라 건드리지 않는다.
+function placeBank() {
+  const bank = $('#bank');
+  bank.style.left = '';
+  bank.style.top = '';
+  if (!game || window.matchMedia('(max-width: 700px)').matches) return;
+  const ctm = $('#board').getScreenCTM();
+  const box = $('#board-box').getBoundingClientRect();
+  if (!ctm || !box.width) return;
+  const B = game.board;
+  const land = new Set(B.hexes.filter((x) => x.terrain !== 'sea').map((x) => x.id));
+  const at = (x, y) => new DOMPoint(x * S, y * S).matrixTransform(ctm);
+  const pts = [
+    ...Object.values(B.vertices).filter((v) => v.hexes.some((id) => land.has(id))).map((v) => at(v.x, v.y)),
+    ...B.ports.map((p) => at(p.x, p.y)),
+  ];
+  const blocks = [...document.querySelectorAll('.seat-badge, .handrow, #dice-tray:not([hidden]), #ck-hud:not([hidden])')].map((el) => el.getBoundingClientRect());
+  const w = bank.offsetWidth;
+  const ht = bank.offsetHeight;
+  const gap = (x, y) => { // 이 자리에 두었을 때 가장 가까운 땅·항구까지의 거리
+    if (blocks.some((r) => x < r.right + 8 && x + w > r.left - 8 && y < r.bottom + 8 && y + ht > r.top - 8)) return -1;
+    let best = Infinity;
+    for (const p of pts) best = Math.min(best, Math.hypot(Math.max(x - p.x, 0, p.x - (x + w)), Math.max(y - p.y, 0, p.y - (y + ht))));
+    return best;
+  };
+  const mid = box.top + box.height / 2 - ht / 2;
+  // 왼쪽 가운데부터 위아래로, 그다음 오른쪽을 본다. 충분히 빈 첫 자리를 쓰고, 없으면 가장 빈 자리를 쓴다.
+  const spots = [];
+  for (const x of [box.left + 14, box.right - 14 - w]) {
+    for (let dy = 0; dy <= box.height / 2 - ht / 2 - 14; dy += 12) spots.push(...(dy ? [[x, mid - dy], [x, mid + dy]] : [[x, mid]]));
+  }
+  let pick = null;
+  for (const [x, y] of spots) {
+    const g = gap(x, y);
+    if (g >= 26) { pick = { x, y, g }; break; }
+    if (g > (pick?.g ?? 0)) pick = { x, y, g };
+  }
+  if (!pick) return;
+  bank.style.left = `${Math.round(pick.x - box.left)}px`;
+  bank.style.top = `${Math.round(pick.y - box.top)}px`;
+}
+window.addEventListener('resize', placeBank);
+
 function hexPoint(id) {
   const hex = game.board.hexes[id];
   const ctm = $('#board').getScreenCTM();
