@@ -88,6 +88,7 @@ const settings = { variant: 'base', scenario: 'shores', players: 4, level: 'norm
   if (LEVEL_KO[stored.level]) settings.level = stored.level;
   if (SPEEDS[stored.speed]) settings.speed = stored.speed;
   settings.sound = stored.sound !== false;
+  settings.autoRoll = stored.autoRoll === true;
   if (typeof stored.nick === 'string') settings.nick = stored.nick.slice(0, 10);
 }
 const validSave = (save) =>
@@ -485,6 +486,7 @@ function renderMobileBar() {
   $('#m-bar').replaceChildren(
     h('div', { class: 'm-hand', onclick: () => setSheet('side') }, keys.map((k) => h('span', { class: 'm-res' + (me.res[k] ? '' : ' zero') }, iconOf(k), h('b', {}, me.res[k])))),
     main,
+    spectate ? null : autoRollButton(true),
   );
   const total = g.cards(ME);
   $('#m-side').replaceChildren(...rich('🃏'), h('small', {}, '내 패'), h('b', { class: 'n' + (total >= (g.handLimit ? g.handLimit(ME) : 7) ? ' warn' : '') }, total));
@@ -504,6 +506,43 @@ function pump() {
     render();
     pump();
   }, delay);
+}
+
+// ------------------------------------------------------------ 자동 굴리기
+
+let autoRollTimer = null;
+// 굴리기 전에 쓸 카드(기사, 연금술사)가 있으면 자동으로 굴리지 않는다.
+function holdAutoRoll() {
+  const g = game;
+  if (g.variant === 'ck') return !!g.players[ME].progress?.includes('alchemist');
+  try { return !!g.canPlayDev?.(ME, 'knight'); } catch { return false; }
+}
+const autoRollReady = () =>
+  settings.autoRoll && !!game && !spectate && !modalKind && !net?.busy && game.phase === 'roll' && game.waitingFor() === ME && !holdAutoRoll();
+function checkAutoRoll() {
+  if (!autoRollReady()) {
+    clearTimeout(autoRollTimer);
+    autoRollTimer = null;
+    return;
+  }
+  if (autoRollTimer) return;
+  autoRollTimer = setTimeout(() => {
+    autoRollTimer = null;
+    if (autoRollReady()) act(() => game.roll(ME));
+  }, 900 + Math.max(0, diceBusyUntil - Date.now()));
+}
+function toggleAutoRoll() {
+  settings.autoRoll = !settings.autoRoll;
+  saveJSON(SETTINGS_KEY, settings);
+  toast(settings.autoRoll ? '내 차례가 되면 주사위를 자동으로 굴립니다.' : '자동 굴리기를 껐습니다.');
+  render();
+}
+const autoRollButton = (compact) =>
+  h('button', { class: 'auto-roll' + (settings.autoRoll ? ' on' : ''), 'aria-pressed': String(!!settings.autoRoll), title: '켜 두면 내 차례에 주사위를 자동으로 굴립니다.\n굴리기 전에 쓸 카드(기사, 연금술사)가 있으면 기다립니다.', onclick: toggleAutoRoll }, compact ? '자동' : settings.autoRoll ? '자동 켬' : '자동');
+function rollRow(myTurn) {
+  return h('div', { class: 'wide roll-row' },
+    h('button', { class: 'primary', disabled: !(myTurn && game.phase === 'roll'), onclick: () => act(() => game.roll(ME)) }, '🎲 주사위 굴리기', h('small', { class: 'key' }, '스페이스')),
+    spectate ? null : autoRollButton());
 }
 
 function act(fn) {
@@ -553,6 +592,7 @@ function render() {
   renderCkHud();
   renderLiveLog();
   autosave();
+  checkAutoRoll();
   if (net?.busy) return; // 서버 답을 기다리는 동안에는 창을 새로 열지 않는다
   if (!spectate && game.phase === 'discard' && game.pendingDiscard[ME] !== undefined && !modalKind) openDiscard();
   if (!spectate && game.phase === 'gold' && game.pendingGold?.[ME] !== undefined && !modalKind) openGoldChoice();
@@ -1263,7 +1303,7 @@ function renderSide() {
       { class: 'actions ck' },
       pend?.optional
         ? h('button', { class: 'primary wide', onclick: () => act(() => g.resolve(ME, null)) }, '기사를 놓지 않기')
-        : h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기', h('small', { class: 'key' }, '스페이스')),
+        : rollRow(myTurn),
       build('🛣 도로', 'road', COSTS.road, inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length > 0),
       build('🏠 마을', 'settlement', COSTS.settlement, inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length > 0),
       build('🏙 도시', 'city', COSTS.city, inMain && g.can(ME, COSTS.city) && g.legalCities(ME).length > 0),
@@ -1284,7 +1324,7 @@ function renderSide() {
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'primary wide', disabled: !(myTurn && g.phase === 'roll'), onclick: () => act(() => g.roll(ME)) }, '🎲 주사위 굴리기', h('small', { class: 'key' }, '스페이스')),
+      rollRow(myTurn),
       build('🛣️ 도로', 'road', COSTS.road, inMain && g.can(ME, COSTS.road) && g.legalRoads(ME).length > 0),
       g.variant === 'seafarers' ? build('⛵ 배', 'ship', COSTS.ship, inMain && g.can(ME, COSTS.ship) && g.legalShips(ME).length > 0) : null,
       build('🏠 마을', 'settlement', COSTS.settlement, inMain && g.can(ME, COSTS.settlement) && g.legalSettlements(ME).length > 0),
