@@ -1718,10 +1718,31 @@ function shownCards(cards) {
       h('b', { class: 'tile-n' }, cards[r]))));
 }
 
-function tradeSummary(give, get) {
-  const ready = cardSum(give) && cardSum(get);
-  return h('p', { class: 'trade-sum' + (ready ? ' ready' : '') }, ready ? `${game.fmt(give)} 주고  →  ${game.fmt(get)} 받기` : '줄 카드와 받을 카드를 눌러 고르세요.');
+// 거래 그림: 내 얼굴 ─ 주는 것 → 상대 얼굴, 내 얼굴 ← 받는 것 ─ 상대 얼굴
+// partner: 플레이어 번호, 'all'(모두), 'bank'(은행)
+function tradeFace(who) {
+  if (who === 'all') return h('div', { class: 'flow-face' }, h('span', { class: 'flow-av' }, '👥'), h('small', {}, '모두'));
+  if (who === 'bank') return h('div', { class: 'flow-face' }, h('span', { class: 'flow-av' }, '🏦'), h('small', {}, '은행'));
+  const pl = game.players[who];
+  return h('div', { class: 'flow-face' + (who === ME ? ' me' : '') },
+    h('span', { class: 'flow-av', style: `border-color:${PLAYER_PALETTES[who].fill}` }, pl.avatar || '🙂'),
+    h('small', {}, who === ME ? '나' : pl.name));
 }
+function tradeLane(kind, label, cards) {
+  const keys = game.handKeys().filter((r) => cards[r] > 0);
+  return h('div', { class: `flow-lane ${kind}` + (keys.length ? '' : ' empty') },
+    h('b', {}, label),
+    h('div', { class: 'flow-cards' }, keys.length
+      ? keys.map((r) => h('span', { class: 'flow-card', title: CARD_KO[r] }, CARD_ICON[r], h('i', {}, `×${cards[r]}`)))
+      : h('span', { class: 'flow-none' }, '고르세요')));
+}
+function tradeFlow(give, get, partner) {
+  return h('div', { class: 'trade-flow' },
+    tradeFace(ME),
+    h('div', { class: 'flow-lanes' }, tradeLane('give', '내가 주는 것', give), tradeLane('get', '내가 받는 것', get)),
+    tradeFace(partner));
+}
+const tradeSummary = (give, get, partner = 'all') => tradeFlow(give, get, partner);
 
 function openAITrade() {
   const offer = game.pendingTrade;
@@ -1732,11 +1753,7 @@ function openAITrade() {
       'div',
       {},
       h('p', { class: 'trade-from' }, whoChip(offer.from), ' 의 거래 제안입니다.'),
-      h('div', { class: 'trade-offer' },
-        h('div', { class: 'trade-side' }, h('b', {}, '내가 받는 것'), shownCards(offer.give)),
-        h('div', { class: 'trade-arrow' }, '⇄'),
-        h('div', { class: 'trade-side' }, h('b', {}, '내가 주는 것'), shownCards(offer.get)),
-      ),
+      tradeFlow(offer.get, offer.give, offer.from),
       can ? h('p', { class: 'sub' }, '승낙하기 전에는 어떤 카드도 움직이지 않습니다.') : h('p', { class: 'warn' }, '내 손패가 모자라 이대로는 승낙할 수 없습니다.'),
       h('div', { class: 'row' },
         h('button', { class: 'primary', disabled: !can, onclick: () => {
@@ -1767,7 +1784,7 @@ function openCounterTrade(offer) {
       tiles(keys, give, (r) => myHand[r], set(give), (r) => `보유 ${myHand[r]}`),
       h('b', {}, '내가 받는 것'),
       tiles(keys, get, (r) => (net ? 9 : theirs[r]), set(get)),
-      tradeSummary(give, get),
+      tradeSummary(give, get, offer.from),
       h('div', { class: 'row' },
         h('button', { class: 'primary', disabled: !(cardSum(give) && cardSum(get)), onclick: () => {
           if (net) {
@@ -1804,7 +1821,7 @@ function openBankTrade() {
       choiceTiles(keys, give, (r) => hand[r] < ratio(r), (r) => `${ratio(r)}:1 · 보유 ${hand[r]}`, (r) => { give = r; if (get === r) get = null; redraw(); }),
       h('b', {}, '내가 받는 것'),
       choiceTiles(keys.filter((r) => r !== give), get, (r) => !give || game.bank[r] < 1, null, (r) => { get = r; redraw(); }),
-      h('p', { class: 'trade-sum' + (give && get ? ' ready' : '') }, give && get ? `${CARD_ICON[give]}${ratio(give)} 주고  →  ${CARD_ICON[get]}1 받기` : '줄 카드와 받을 카드를 하나씩 고르세요.'),
+      tradeFlow(give ? { [give]: ratio(give) } : {}, get ? { [get]: 1 } : {}, 'bank'),
       h('div', { class: 'row' },
         h('button', { class: 'primary', disabled: !(give && get), onclick: () => {
           const r = game.bankTrade(ME, give, get);
