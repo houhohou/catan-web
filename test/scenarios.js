@@ -52,6 +52,37 @@ for (const scenario of ['four', 'fog', 'desert']) {
   }
 }
 
+t('섞기: 판마다 지형·숫자·항구가 바뀌고, 섬 모양과 사막 자리는 그대로다', () => {
+  const red = (x) => x.num === 6 || x.num === 8;
+  const sig = (B, pick) => B.hexes.map(pick).join();
+  for (const scenario of ['four', 'fog', 'desert']) {
+    for (const n of [3, 4]) {
+      const boards = Array.from({ length: 30 }, (_, seed) => buildScenarioBoard(scenario, mulberry32(seed + 1), n));
+      const first = boards[0];
+      assert.ok(new Set(boards.map((B) => sig(B, (x) => x.terrain))).size > 20, `${scenario} ${n}인 지형이 판마다 다르다`);
+      assert.ok(new Set(boards.map((B) => sig(B, (x) => x.num))).size > 20, `${scenario} ${n}인 숫자가 판마다 다르다`);
+      assert.ok(new Set(boards.map((B) => B.ports.map((p) => p.type).join())).size > 10, `${scenario} ${n}인 항구가 판마다 다르다`);
+      for (const B of boards) {
+        assert.equal(sig(B, (x) => x.island), sig(first, (x) => x.island), '섬 모양은 그대로다');
+        assert.equal(sig(B, (x) => x.terrain === 'desert' || x.terrain === 'fog' || x.terrain === 'sea'), sig(first, (x) => x.terrain === 'desert' || x.terrain === 'fog' || x.terrain === 'sea'), '사막, 안개, 바다 자리는 그대로다');
+        assert.deepEqual(B.ports.map((p) => p.edge), first.ports.map((p) => p.edge), '항구 자리는 그대로다');
+        for (const a of B.hexes.filter(red)) {
+          assert.notEqual(a.terrain, 'gold', '금광에는 빨간 숫자를 놓지 않는다');
+          for (const b of B.hexes.filter(red)) assert.ok(a === b || Math.hypot(a.x - b.x, a.y - b.y) > 1.8, '빨간 숫자끼리 붙지 않는다');
+        }
+        if (scenario === 'desert') {
+          // 본섬 타일은 본섬 안에서, 바깥 땅 타일은 바깥 땅 안에서만 섞인다
+          const part = (X, main) => X.hexes.filter((x) => x.island !== null && (x.island === 0) === main);
+          for (const main of [true, false]) {
+            assert.deepEqual(tally(part(B, main).map((x) => x.terrain)), tally(part(first, main).map((x) => x.terrain)));
+            assert.deepEqual(tally(part(B, main).map((x) => x.num)), tally(part(first, main).map((x) => x.num)));
+          }
+        }
+      }
+    }
+  }
+});
+
 t('도둑과 해적의 처음 자리: 네 섬은 12, 안개 섬은 12, 사막은 사막', () => {
   for (const n of [3, 4]) {
     assert.equal(make('four', n).board.hexes[make('four', n).robber].num, 12);

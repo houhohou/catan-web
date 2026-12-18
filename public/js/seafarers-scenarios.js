@@ -2,7 +2,7 @@
 //   four   : 네 개의 섬 (The Four Islands)
 //   fog    : 안개 섬 (The Fog Islands)
 //   desert : 사막을 건너 (Through the Desert)
-// 지형과 숫자는 규칙서 그림 그대로다 (섞지 않는다). 안개 섬의 가려진 타일만 섞는다.
+// 섬 모양과 항구 자리는 규칙서 그림 그대로다. 지형, 숫자, 항구 토큰은 판마다 섞는다 (규칙서의 변형 배치).
 //
 // 규칙서 그림은 육각형의 평평한 변이 위를 보는 모양이라, 칸을 "열 번호 c, 반 칸 단위 높이 y"로 적었다.
 // 이 게임의 판은 뾰족한 꼭짓점이 위를 보므로, 만들 때 그림을 90도 돌려 놓는다 (뒤집지는 않는다).
@@ -134,6 +134,38 @@ export const SCENARIO_VP = { shores: 14, four: 13, fog: 12, desert: 14 };
 // 그림 좌표(열 c, 높이 y) → 이 게임의 판 좌표. 90도 돌린다.
 const place = (c, y) => ({ x: -(SQ3 / 2) * y, y: 1.5 * c });
 
+// 규칙서의 "변형 배치(Variable Set-up)": 섬 모양은 그대로 두고 지형과 숫자를 섞는다.
+//   four, fog : 섬 윤곽 안에서 지형과 숫자를 자유롭게 섞는다.
+//   desert    : 사막 3칸은 제자리. 본섬은 본섬끼리, 사막 너머 땅과 작은 섬은 그들끼리 섞는다.
+// 빨간 숫자(6, 8)는 서로 붙지 않고, 금광에도 놓지 않는다.
+function shuffleLand(scenario, land, rng) {
+  const cells = [...land].map(([key, spec]) => ({ key, spec, c: Number(key.split(',')[0]), y: Number(key.split(',')[1]) }));
+  const open = cells.filter((cell) => cell.spec.terrain !== 'desert');
+  const groups = scenario === 'desert'
+    ? [open.filter((cell) => cell.spec.area === 0), open.filter((cell) => cell.spec.area !== 0)]
+    : [open];
+  const red = (num) => num === 6 || num === 8;
+  const touching = (a, b) => (a.c === b.c && Math.abs(a.y - b.y) === 2) || (Math.abs(a.c - b.c) === 1 && Math.abs(a.y - b.y) === 1);
+  for (let attempt = 0; attempt < 5000; attempt++) {
+    const next = new Map();
+    for (const group of groups) {
+      const terrain = shuffle(group.map((cell) => cell.spec.terrain), rng);
+      const nums = shuffle(group.map((cell) => cell.spec.num), rng);
+      group.forEach((cell, i) => next.set(cell.key, { terrain: terrain[i], num: nums[i] }));
+    }
+    const ok = open.every((a) => {
+      const mine = next.get(a.key);
+      if (!red(mine.num)) return true;
+      if (mine.terrain === 'gold') return false;
+      return open.every((b) => a === b || !touching(a, b) || !red(next.get(b.key).num));
+    });
+    if (!ok) continue;
+    for (const cell of open) Object.assign(cell.spec, next.get(cell.key));
+    return;
+  }
+  throw new Error('시나리오 지도 섞기에 실패했습니다.');
+}
+
 export function buildScenarioBoard(scenario, rng, numPlayers = 4) {
   const layout = LAYOUTS[scenario]?.[numPlayers];
   if (!layout) throw new Error('그 시나리오는 3~4인만 지원합니다.');
@@ -146,6 +178,13 @@ export function buildScenarioBoard(scenario, rng, numPlayers = 4) {
     }
   }
   const fog = new Set((layout.fog || []).map(([c, y]) => cellKey(c, y)));
+  const robberNum = land.get(cellKey(...layout.robber))?.num ?? null;
+  shuffleLand(scenario, land, rng);
+  const robberCell = robberNum === null
+    ? cellKey(...layout.robber)
+    : [...land].find(([, spec]) => spec.num === robberNum)[0];
+  // 항구 토큰도 섞는다. 자리는 그림 그대로 둔다.
+  const portTypes = shuffle(layout.ports.map((port) => port.type), rng);
 
   const hexes = [];
   FRAMES[layout.frame].forEach(([from, to], c) => {
@@ -209,7 +248,8 @@ export function buildScenarioBoard(scenario, rng, numPlayers = 4) {
     return { edge, mx, my, dx: (mx - home.x) / len, dy: (my - home.y) / len };
   });
   const taken = new Set();
-  const ports = layout.ports.map((port) => {
+  const ports = layout.ports.map((spot, i) => {
+    const port = { ...spot, type: portTypes[i] };
     const at = place(port.c, port.y);
     const free = coast.filter((x) => !taken.has(x.edge.id));
     const best = free.reduce((a, b) => (Math.hypot(a.mx - at.x, a.my - at.y) <= Math.hypot(b.mx - at.x, b.my - at.y) ? a : b));
@@ -228,7 +268,7 @@ export function buildScenarioBoard(scenario, rng, numPlayers = 4) {
   return {
     hexes, vertices, edges, ports, mainCenter,
     desertId: hexes.findIndex((hx) => hx.terrain === 'desert'),
-    robberStartId: find(layout.robber),
+    robberStartId: hexes.find((hx) => hx.cell === robberCell).id,
     pirateStartId: find(layout.pirate),
     officialScenario: scenario,
     // 안개 섬: 가려진 타일 더미와 숫자 더미 (섞어서 엎어 둔다)
