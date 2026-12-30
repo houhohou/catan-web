@@ -7,14 +7,15 @@ import path from 'node:path';
 import { Game, iga } from '../public/js/game.js';
 import { SeafarersGame, SCENARIOS } from '../public/js/seafarers.js';
 import { CitiesKnightsGame } from '../public/js/cities-knights.js';
+import { ExplorersGame } from '../public/js/explorers.js';
 import { aiStep, aiEvaluateTrade } from '../public/js/ai.js';
 import { TilesGame, validId } from '../public/js/tiles/engine.js';
 import { tilesAiStep } from '../public/js/tiles/ai.js';
 import { BlackjackGame } from '../public/js/blackjack/engine.js';
 import { blackjackAiStep } from '../public/js/blackjack/ai.js';
 
-const TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame, tiles: TilesGame, blackjack: BlackjackGame };
-const SEATS = { base: [3, 4], seafarers: [3, 4], ck: [3, 4], tiles: [2, 3, 4], blackjack: [2, 3, 4] }; // 게임마다 가능한 인원
+const TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame, ep: ExplorersGame, tiles: TilesGame, blackjack: BlackjackGame };
+const SEATS = { base: [3, 4], seafarers: [3, 4], ck: [3, 4], ep: [3, 4], tiles: [2, 3, 4], blackjack: [2, 3, 4] }; // 게임마다 가능한 인원
 const LEVELS = ['easy', 'normal', 'hard'];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 헷갈리는 글자(I, L, O, 0, 1)는 뺀다
 const AVATARS = ['🙂', '😎', '🤠', '🧐'];
@@ -23,8 +24,9 @@ const AVATARS = ['🙂', '😎', '🤠', '🧐'];
 // roll은 인자를 받지 않는다 (주사위 눈을 정해 보내는 것을 막는다).
 const ACTIONS = {
   placeSetupSettlement: 1, placeSetupRoad: 1, placeSetupRoute: 1, roll: 0, discard: 1, moveRobber: 2, movePirate: 2, chooseThreat: 1,
-  buildRoad: 1, buildShip: 1, moveShip: 2, buildSettlement: 1, buildCity: 1, buyDev: 0,
+  buildRoad: 1, buildShip: 2, moveShip: 2, buildSettlement: 1, buildCity: 1, buyDev: 0,
   playKnight: 0, playRoadBuilding: 0, playYearOfPlenty: 2, playMonopoly: 1, bankTrade: 2, respondTrade: 1, claimGold: 1, endTurn: 0,
+  buildHarbor: 1, buildSettler: 1, boostShip: 1, loadSettler: 1, unloadSettler: 2, landSettler: 2, buyGold: 1, goldTrade: 1, // 탐험가와 해적
   playTurn: 1, drawTile: 0, draftTurn: 1, // 숫자 타일 게임
   bet: 1, hit: 0, stand: 0, double: 0, split: 0, nextRound: 0, // 블랙잭 (카드는 서버가 뽑는다)
   resolve: 1, improve: 1, buildKnight: 1, activateKnight: 1, promoteKnight: 1, moveKnight: 2, chaseRobber: 1, buildWall: 1, playProgress: 2, discardProgress: 1,
@@ -134,6 +136,9 @@ export function createRooms({ aiDelay = 650, dataDir = null, now = () => Date.no
       // 안개 섬: 아직 뒤집지 않은 타일과 숫자는 아무에게도 보내지 않는다
       if (data.fogTerrain) data.fogTerrain = data.fogTerrain.map(() => 'hidden');
       if (data.fogNumbers) data.fogNumbers = data.fogNumbers.map(() => 0);
+      // 탐험가와 해적: 가려진 더미도 마찬가지
+      for (const area of Object.keys(data.epStacks || {})) data.epStacks[area] = data.epStacks[area].map(() => 'hidden');
+      for (const area of Object.keys(data.epNumbers || {})) data.epNumbers[area] = data.epNumbers[area].map(() => 0);
       if (data.lastSteal && data.lastSteal.from !== seat && data.lastSteal.to !== seat) delete data.lastSteal;
     }
     msg.state = data;

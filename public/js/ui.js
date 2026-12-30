@@ -1,5 +1,6 @@
 import { Game, RES, RES_KO, RES_ICON, COSTS, PIPS, DEV_KO, DEV_HELP, mulberry32, fmtHand, iga } from './game.js';
 import { SeafarersGame, SCENARIOS, SCENARIO_KO } from './seafarers.js';
+import { ExplorersGame, EP_COSTS, EP_MOVE, EP_BOOST } from './explorers.js';
 import { aiStep, aiEvaluateTrade } from './ai.js';
 import { CitiesKnightsGame, COM, ALL, COM_KO, COM_ICON, CARD_KO, CARD_ICON, TRACKS, TRACK_KO, TRACK_COM, TRACK_COLOR, TRACK_LEVELS, TRACK_BONUS, CK_COSTS, KNIGHT_KO, PROGRESS, BARBARIAN_STEPS } from './cities-knights.js';
 import { artDefs, tileFill, drawRoad, drawSettlement, drawCity } from './art.js';
@@ -44,6 +45,7 @@ let aiTimer = null;
 let modalKind = null;
 let spectate = false;
 let selectedShip = null;
+let epShip = null; // 탐험가와 해적: 움직이려고 고른 배 번호
 let selectedKnight = null;
 let picker = null; // 진보 카드 대상 고르기: { v | e | hx: [...], text, on(choice) }
 let seen = null; // 직전 화면 상태. 바뀐 부분에만 효과(주사위, 소리, 말풍선)를 낸다.
@@ -69,8 +71,8 @@ const SPEEDS = {
   fast: { label: '⏩ 빠르게', k: 0.35 },
 };
 const LEVEL_KO = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const VARIANT_KO = { base: '오리지널', seafarers: '항해사 확장', ck: '도시와 기사' };
-const GAME_TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame };
+const VARIANT_KO = { base: '오리지널', seafarers: '항해사 확장', ck: '도시와 기사', ep: '탐험가와 해적' };
+const GAME_TYPES = { base: Game, seafarers: SeafarersGame, ck: CitiesKnightsGame, ep: ExplorersGame };
 
 // localStorage 값은 믿지 않는다. 읽은 뒤 허용된 값인지 다시 확인한다.
 function loadJSON(key) {
@@ -104,6 +106,7 @@ const REMOTE = [
   'placeSetupSettlement', 'placeSetupRoad', 'placeSetupRoute', 'roll', 'discard', 'moveRobber', 'movePirate', 'chooseThreat',
   'buildRoad', 'buildShip', 'moveShip', 'buildSettlement', 'buildCity', 'buyDev',
   'playKnight', 'playRoadBuilding', 'playYearOfPlenty', 'playMonopoly', 'bankTrade', 'respondTrade', 'claimGold', 'endTurn',
+  'buildHarbor', 'buildSettler', 'boostShip', 'loadSettler', 'unloadSettler', 'landSettler', 'buyGold', 'goldTrade', // 탐험가와 해적
   'resolve', 'improve', 'buildKnight', 'activateKnight', 'promoteKnight', 'moveKnight', 'chaseRobber', 'buildWall', 'playProgress', 'discardProgress',
 ];
 let net = null; // { code, token, seat, room, targets, busy, sending, calls, needV, lastV, status, stop }
@@ -313,6 +316,7 @@ function enterGame() {
   mode = null;
   picker = null;
   selectedShip = null;
+  epShip = null;
   selectedKnight = null;
   seen = null;
   built = null;
@@ -395,11 +399,12 @@ function renderStart() {
           h('b', {}, '▶ 이어하기'),
           h('small', {}, `${VARIANT_KO[save.variant]} · ${save.players}인 · ${LEVEL_KO[save.level]} · ${Number(save.turn) || 0}턴째`))
       : null,
-    h('div', { class: 'opt' }, h('h3', {}, '게임'), seg('variant', [
+    h('div', { class: 'opt' }, h('h3', {}, '게임'), h('div', { class: 'scen' }, seg('variant', [
       ['base', '🏝️ 오리지널', '기본 섬 · 승점 10점'],
       ['seafarers', '⛵ 항해사 확장', '배·해적·금광 · 승점 14점'],
       ['ck', '🏰 도시와 기사', '기사·야만인·대도시 · 승점 13점'],
-    ])),
+      ['ep', '🧭 탐험가와 해적', '배로 새 땅 발견 · 승점 8점'],
+    ]))),
     settings.variant === 'seafarers' ? h('div', { class: 'opt' }, h('h3', {}, '항해사 시나리오 (공식 지도)'), h('div', { class: 'scen' }, seg('scenario', [
       ['shores', '1. 새로운 해안으로', '큰 섬에서 작은 섬으로 · 14점'],
       ['four', '2. 네 개의 섬', '어느 섬에서든 시작 · 13점'],
@@ -474,7 +479,7 @@ function renderMobileBar() {
   const g = game;
   const me = g.players[ME];
   const myTurn = !spectate && g.waitingFor() === ME;
-  const inMain = myTurn && g.phase === 'main';
+  const inMain = myTurn && (g.phase === 'main' || (g.variant === 'ep' && g.phase === 'move'));
   const keys = g.variant === 'ck' ? [...RES, ...COM] : RES;
   const iconOf = (k) => RES_ICON[k] || COM_ICON[k];
   const pend = g.variant === 'ck' && myTurn && g.phase === 'pending' ? g.pendingInfo() : null;
@@ -563,7 +568,7 @@ function act(fn) {
 function render() {
   if (!game) return;
   if (net) flushRemote();
-  if (mode && (game.phase !== 'main' || game.waitingFor() !== ME)) mode = null;
+  if (mode && (!(game.phase === 'main' || (game.variant === 'ep' && game.phase === 'move')) || game.waitingFor() !== ME)) mode = null;
   if (mode !== 'pick') picker = null;
   trackRecent();
   // 새로 굴렸을 때만 큰 강조를 켠다. 이어하기로 들어온 첫 화면에서는 켜지 않는다.
@@ -638,6 +643,10 @@ function hotspots() {
     const ck = ckHotspots();
     if (ck) return ck;
   }
+  if (game.variant === 'ep') {
+    const ep = epHotspots();
+    if (ep) return ep;
+  }
   switch (game.phase) {
     case 'setupSettlement':
       return { v: game.legalSetupVertices(), onV: (v) => act(() => game.placeSetupSettlement(ME, v)) };
@@ -670,6 +679,50 @@ function hotspots() {
   }
 }
 
+// 탐험가와 해적: 누를 수 있는 곳
+function epHotspots() {
+  const g = game;
+  if (g.phase !== 'main' && g.phase !== 'move') return null;
+  const main = g.phase === 'main';
+  if (main && mode === 'road') return { e: g.legalRoads(ME), onE: (e) => act(() => g.buildRoad(ME, e)) };
+  if (main && mode === 'settlement') return { v: g.legalSettlements(ME), onV: (v) => act(() => g.buildSettlement(ME, v)) };
+  if (main && mode === 'harbor') return { v: g.legalHarbors(ME), onV: (v) => act(() => g.buildHarbor(ME, v)) };
+  if (main && mode === 'epShip') return { routes: g.legalShipSpots(ME).map((edge) => ({ edge, kind: 'ship' })), onRoute: (x) => act(() => g.buildShip(ME, x.edge)) };
+  if (main && mode === 'settler') {
+    const spots = g.settlerSpots(ME);
+    return {
+      v: spots.harbors, onV: (v) => act(() => g.buildSettler(ME, v)),
+      routes: spots.ships.map((id) => ({ edge: g.ship(id).edge, kind: 'move', id })), onRoute: (x) => act(() => g.buildSettler(ME, x.id)),
+    };
+  }
+  if (mode !== 'epMove') return {};
+  const ship = g.ship(epShip);
+  if (!ship || ship.owner !== ME) {
+    return { routes: g.movableShips(ME).map((id) => ({ edge: g.ship(id).edge, kind: 'move', id })), onRoute: (x) => { epShip = x.id; render(); } };
+  }
+  const land = g.landSpots(ship.id);
+  const load = g.canLoad(ship.id);
+  const unload = g.canUnload(ship.id);
+  return {
+    routes: [...g.shipMoves(ship.id).keys()].map((edge) => ({ edge, kind: 'ship' })),
+    onRoute: (x) => epAct(() => g.moveShip(ME, ship.id, x.edge)),
+    v: [...land, ...(load ? [load] : []), ...unload],
+    onV: (v) => epAct(() => (land.includes(v) ? g.landSettler(ME, ship.id, v) : v === load ? g.loadSettler(ME, ship.id) : g.unloadSettler(ME, ship.id, v))),
+  };
+}
+// 배를 움직인 뒤에도 그 배가 더 할 일이 있으면 계속 고른 채로 둔다
+function epAct(fn) {
+  const keep = epShip;
+  act(fn);
+  if (game && game.variant === 'ep' && game.waitingFor() === ME && game.movableShips(ME).includes(keep)) {
+    mode = 'epMove';
+    epShip = keep;
+    render();
+  } else {
+    epShip = null;
+  }
+}
+
 // 도시와 기사: 누를 수 있는 곳
 function ckHotspots() {
   const g = game;
@@ -696,7 +749,8 @@ function renderBoard(litFresh = false) {
   svg.replaceChildren();
   const B = game.board;
   const hot = hotspots();
-  if (game.variant === 'seafarers') {
+  const seaMap = game.variant === 'seafarers' || game.variant === 'ep'; // 바다까지 타일로 깔린 큰 지도
+  if (seaMap) {
     const xs = B.hexes.map((hex) => hex.x * S);
     const ys = B.hexes.map((hex) => hex.y * S);
     const pad = S * 2.15;
@@ -722,7 +776,7 @@ function renderBoard(litFresh = false) {
   };
 
   // 오리지널: 실제 보드처럼 섬 둘레를 바다 타일로 두른다 (장식용, 규칙과 무관)
-  if (game.variant !== 'seafarers') {
+  if (!seaMap) {
     for (let q = -3; q <= 3; q++) {
       for (let r = -3; r <= 3; r++) {
         if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) !== 3) continue;
@@ -741,7 +795,7 @@ function renderBoard(litFresh = false) {
     const cy = hex.y * S;
     svg.append(s('polygon', {
       points: pts,
-      fill: hex.terrain === 'fog' ? '#f3efe2' : tileFill(hex.terrain),
+      fill: hex.terrain === 'fog' ? '#f3efe2' : hex.terrain === 'unknown' ? '#bfe0ea' : tileFill(hex.terrain),
       stroke: '#f1e2b6',
       'stroke-width': 2.6,
       'stroke-linejoin': 'round',
@@ -749,6 +803,15 @@ function renderBoard(litFresh = false) {
     }));
     if (hex.terrain === 'fog') {
       svg.append(s('text', { x: cx, y: cy + 14, 'text-anchor': 'middle', 'font-size': 40, 'font-weight': 800, fill: '#8d8672', 'data-tip': '가려진 타일\n내 배나 도로가 이 타일의 꼭짓점에 닿으면 뒤집힙니다.\n땅이면 그 자원 1장을 받습니다. 바다일 수도 있습니다.' }, '?'));
+      continue;
+    }
+    if (hex.terrain === 'unknown') {
+      // 탐험가와 해적: 가려진 타일. 북쪽은 초록 달, 남쪽은 주황 해.
+      const north = hex.area === 'north';
+      svg.append(
+        s('circle', { cx, cy, r: 19, fill: north ? '#3f9b4b' : '#e58a1f', stroke: north ? '#22602b' : '#9a5208', 'stroke-width': 2.2, 'data-tip': `가려진 타일 (${north ? '북쪽' : '남쪽'})\n내 배의 끝이 이 타일의 꼭짓점을 가리키면 뒤집힙니다.\n땅이면 그 자원 1장을, 바다면 금화 2개를 받습니다.\n발견한 배는 그 턴에 더 움직이지 못합니다.` }),
+        s('text', { x: cx, y: cy + 7, 'text-anchor': 'middle', 'font-size': 20, 'pointer-events': 'none' }, north ? '🌙' : '☀'),
+      );
       continue;
     }
     drawArt(hex.terrain, cx, cy, hex.id % 2 === 1);
@@ -832,7 +895,7 @@ function renderBoard(litFresh = false) {
   }
 
   // 도둑이 막은 타일: 숫자 토큰을 흐리게 하고 빗금을 긋는다
-  {
+  if (B.hexes[game.robber]) {
     const hex = B.hexes[game.robber];
     if (hex.num) {
       const cx = hex.x * S;
@@ -857,7 +920,7 @@ function renderBoard(litFresh = false) {
   }
 
   // 도둑
-  {
+  if (B.hexes[game.robber]) {
     const hex = B.hexes[game.robber];
     const rx = hex.x * S - 25;
     const ry = hex.y * S + 20;
@@ -917,6 +980,38 @@ function renderBoard(litFresh = false) {
     );
   }
 
+  // 탐험가와 해적: 배 (한 바닷길에 두 척까지. 두 척이면 나란히 둔다)
+  for (const ship of game.fleet || []) {
+    const E = B.edges[ship.edge];
+    const [ax, ay] = P(B.vertices[E.a]);
+    const [bx, by] = P(B.vertices[E.b]);
+    const same = game.fleet.filter((x) => x.edge === ship.edge);
+    const side = same.length > 1 ? (same.indexOf(ship) === 0 ? -1 : 1) : 0;
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const mx = (ax + bx) / 2 + (-(by - ay) / len) * 13 * side;
+    const my = (ay + by) / 2 + ((bx - ax) / len) * 13 * side;
+    let angle = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
+    if (angle > 90 || angle < -90) angle += 180; // 돛이 아래로 뒤집히지 않게
+    const palette = PLAYER_PALETTES[ship.owner];
+    const left = EP_MOVE + (ship.boosted ? EP_BOOST : 0) - ship.used;
+    const tip = `${game.name(ship.owner)}의 배${ship.cargo === 'settler' ? ' (개척자를 실음)' : ' (빈 배)'}\n한 턴에 바닷길 ${EP_MOVE}칸을 움직입니다. 양모 1장으로 ${EP_BOOST}칸 더 갑니다.${ship.owner === game.current ? `\n이번 턴 남은 이동 ${Math.max(0, left)}칸` : ''}${ship.cargo === 'settler' ? '\n배 끝이 땅을 가리키면 개척자를 내려 마을을 세웁니다.' : ''}`;
+    const piece = s('g', { transform: `translate(${mx},${my}) rotate(${angle})`, class: 'ship-piece ep-ship', 'data-tip': tip },
+      ship.id === epShip && mode === 'epMove' ? s('ellipse', { cx: 0, cy: 0, rx: 30, ry: 24, fill: 'rgba(255,235,59,0.35)', stroke: '#ffeb3b', 'stroke-width': 3 }) : null,
+      s('path', { d: 'M-22 5 Q0 14 22 5 L16 12 Q0 20 -16 12 Z', fill: palette.dark, stroke: '#172027', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }),
+      s('line', { x1: 0, y1: 7, x2: 0, y2: -19, stroke: '#3b2b20', 'stroke-width': 2.5, 'stroke-linecap': 'round' }),
+      s('path', { d: 'M1 -18 L17 -6 L1 -2 Z', fill: palette.fill, stroke: palette.dark, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
+      s('path', { d: 'M-1 -15 L-12 -7 L-1 -4 Z', fill: palette.light, stroke: palette.dark, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
+    );
+    if (ship.cargo === 'settler') {
+      // 개척자: 배 위의 작은 사람
+      piece.append(
+        s('circle', { cx: -9, cy: -1, r: 4.2, fill: '#fff3d6', stroke: '#2a1f16', 'stroke-width': 1.3 }),
+        s('path', { d: 'M-14 9 Q-14 3 -9 3 Q-4 3 -4 9 Z', fill: palette.fill, stroke: '#2a1f16', 'stroke-width': 1.3, 'stroke-linejoin': 'round' }),
+      );
+    }
+    svg.append(piece);
+  }
+
   // 도시와 기사: 상인
   if (game.merchant) {
     const hex = B.hexes[game.merchant.hex];
@@ -949,9 +1044,26 @@ function renderBoard(litFresh = false) {
       ));
     }
     const piece = s('g', { transform: `translate(${x},${y})`, class: `building-piece ${b.type}`, 'pointer-events': 'none' });
+    if (b.type === 'harbor') {
+      // 항구 마을: 물 위의 부두에 선 마을
+      svg.append(s('g', { transform: `translate(${x},${y})`, 'data-tip': `${game.name(b.owner)}의 항구 마을 (승점 2점)\n자원은 마을처럼 1장만 받습니다.\n옆 바닷길에 배를 짓고, 개척자를 이곳에 두었다가 배에 태웁니다.${b.basin === 'settler' ? '\n지금 개척자 1명이 기다립니다.' : ''}` },
+        s('ellipse', { cx: 0, cy: 12, rx: 25, ry: 9, fill: '#7fc4dc', stroke: '#1f5f7a', 'stroke-width': 1.6 }),
+        s('path', { d: 'M-23 9 H23 V15 H-23 Z', fill: '#9a6b3c', stroke: '#2a1f16', 'stroke-width': 1.3, 'stroke-linejoin': 'round' }),
+        s('path', { d: 'M-15 15 V20 M0 15 V20 M15 15 V20', stroke: '#2a1f16', 'stroke-width': 2, 'stroke-linecap': 'round' }),
+      ));
+    }
     if (b.type === 'city') drawCity(piece, palette);
     else drawSettlement(piece, palette);
     svg.append(piece);
+    if (b.type === 'harbor') {
+      svg.append(s('text', { x: x + 19, y: y - 12, 'text-anchor': 'middle', 'font-size': 15, 'pointer-events': 'none' }, '⚓'));
+      if (b.basin === 'settler') {
+        svg.append(s('g', { transform: `translate(${x - 21},${y - 6})`, 'pointer-events': 'none' },
+          s('circle', { cx: 0, cy: -6, r: 4.6, fill: '#fff3d6', stroke: '#2a1f16', 'stroke-width': 1.4 }),
+          s('path', { d: 'M-6 6 Q-6 -1 0 -1 Q6 -1 6 6 Z', fill: palette.fill, stroke: '#2a1f16', 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
+        ));
+      }
+    }
     if (metro) {
       svg.append(s('path', { transform: `translate(${x},${y - 46})`, d: 'M-8 5 L-9 -4 L-4 0 L0 -6 L4 0 L9 -4 L8 5 Z', fill: '#ffd23f', stroke: '#2a1f16', 'stroke-width': 1.2, 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
     }
@@ -1033,7 +1145,7 @@ function bannerText() {
     case 'setupRoad':
       return mine ? (g.variant === 'seafarers' ? '🛣️⛵ 주황 도로 또는 하늘색 배를 누르세요.' : '🛣️ 방금 놓은 마을에 이어지는 도로를 누르세요.') : `${iga(who)} 길을 놓는 중…`;
     case 'roll':
-      if (g.variant === 'ck') return mine ? '🎲 주사위를 굴리세요.' : `${who}의 차례…`;
+      if (g.variant === 'ck' || g.variant === 'ep') return mine ? '🎲 주사위를 굴리세요.' : `${who}의 차례…`;
       return mine ? '🎲 주사위를 굴리세요. (기사 카드는 굴리기 전에도 쓸 수 있어요)' : `${who}의 차례…`;
     case 'pending':
       return mine ? `👉 ${g.pendingInfo()?.text || '고르세요.'}` : `${iga(who)} 고르는 중…`;
@@ -1051,8 +1163,16 @@ function bannerText() {
       return mine ? '☠️ 해적을 옮길 바다 타일을 누르세요.' : `${iga(who)} 해적을 옮기는 중…`;
     case 'roadBuilding':
       return mine ? `🛣️ 공짜 길 ${g.rbLeft}개를 놓으세요.` : `${iga(who)} 길을 놓는 중…`;
+    case 'move':
+      if (!mine) return `${iga(who)} 배를 움직이는 중…`;
+      if (mode === 'epMove') return g.ship(epShip) ? '🧭 갈 바닷길(하늘색)을 누르세요. 노란 점은 태우기·내리기·마을 세우기입니다.' : '🧭 움직일 내 배(보라색)를 누르세요.';
+      return '🧭 이동 단계입니다. 배를 더 움직이거나 "턴 종료"를 누르세요. (건설·거래는 끝났습니다)';
     case 'main':
       if (!mine) return `${who}의 차례…`;
+      if (mode === 'harbor') return '⚓ 항구 마을로 바꿀 내 마을을 누르세요. (바다에 닿은 마을)';
+      if (mode === 'epShip') return '⛵ 배를 놓을 바닷길을 누르세요. (내 항구 마을 옆)';
+      if (mode === 'settler') return '🧍 개척자를 둘 내 항구 마을(노란 점)이나 그 옆의 빈 배(보라색)를 누르세요.';
+      if (mode === 'epMove') return g.ship(epShip) ? '🧭 갈 바닷길(하늘색)을 누르세요. 움직이면 건설·거래는 끝납니다.' : '🧭 움직일 내 배(보라색)를 누르세요.';
       if (mode === 'road') return '🛣️ 도로를 지을 곳을 누르세요. (취소: 같은 버튼 다시)';
       if (mode === 'ship') return '⛵ 배를 놓을 바닷길을 누르세요.';
       if (mode === 'moveShipSource') return '⛵ 옮길 배를 누르세요. (보라색 길)';
@@ -1068,6 +1188,7 @@ function bannerText() {
       if (mode === 'chase') return '🥷 도둑을 쫓을 기사를 누르세요.';
       if (mode === 'knightFrom') return '♞ 옮길 기사를 누르세요. (깨어 있는 기사만)';
       if (mode === 'knightTo') return '♞ 기사를 옮길 곳을 누르세요. 약한 상대 기사는 밀어냅니다.';
+      if (g.variant === 'ep') return '내 차례입니다. 건설·거래를 먼저 하고, 그다음 배를 움직이세요.';
       return '내 차례입니다. 건설하거나 거래하고, 끝나면 "턴 종료"를 누르세요.';
     default:
       return '';
@@ -1213,14 +1334,18 @@ function renderSeats() {
           mine && pl.name !== '나' ? h('span', { class: 'lv me' }, '나') : null,
           pl.isAI ? h('span', { class: 'lv' }, `AI ${LEVEL_KO[pl.level] || ''}`) : null,
           offline ? h('span', { class: 'lv', title: '연결이 끊겨 AI가 대신 둘 수 있습니다' }, '끊김') : null),
-        h('div', { class: 'counts' },
+        h('div', { class: 'counts' }, ...(g.variant === 'ep' ? [
+          h('span', { class: 'cnt', tabindex: 0, 'data-tip': `금화 ${pl.gold}개\n금화 2개로 자원 1장을 삽니다. 주사위로 자원을 못 받으면 1개를 받습니다.` }, '🪙', pl.gold),
+          h('span', { class: 'cnt', tabindex: 0, 'data-tip': `판 위의 배 ${g.ownShips(i).length}척 (최대 3척)` }, '⛵', g.ownShips(i).length),
+          h('span', { class: 'cnt', tabindex: 0, 'data-tip': `항구 마을 ${g.ownVertices(i, 'harbor').length}곳 (하나에 승점 2점)` }, '⚓', g.ownVertices(i, 'harbor').length),
+        ] : [
           ck
             ? h('span', { class: 'cnt', tabindex: 0, 'data-tip': `진보 카드 ${pl.progress.length}장\n아직 쓰지 않은 진보 카드입니다. 종류는 본인만 봅니다.\n4장까지 가질 수 있습니다.` }, '📜', pl.progress.length)
             : h('span', { class: 'cnt', tabindex: 0, 'data-tip': `발전 카드 ${pl.dev.length}장\n아직 쓰지 않은 발전 카드입니다. 종류는 본인만 봅니다.\n승점 카드가 섞여 있을 수 있습니다.` }, '🃏', pl.dev.length),
           ck
             ? h('span', { class: 'cnt', tabindex: 0, 'data-tip': `기사력 ${g.activeStrength(i)}\n${CK_KNIGHT_TIP.split('\n').slice(1).join('\n')}` }, '♞', g.activeStrength(i))
             : h('span', { class: 'cnt', tabindex: 0, 'data-tip': `쓴 기사 카드 ${pl.knights}장\n${ARMY_TIP}` }, '♞', pl.knights),
-          h('span', { class: 'cnt', tabindex: 0, 'data-tip': `가장 길게 이어진 ${g.variant === 'seafarers' ? '교역로' : '도로'} ${pl.longestRoad}칸\n${roadTip}` }, g.variant === 'seafarers' ? '⛵' : '🛣', pl.longestRoad))),
+          h('span', { class: 'cnt', tabindex: 0, 'data-tip': `가장 길게 이어진 ${g.variant === 'seafarers' ? '교역로' : '도로'} ${pl.longestRoad}칸\n${roadTip}` }, g.variant === 'seafarers' ? '⛵' : '🛣', pl.longestRoad)]))),
       h('div', { class: 'score', tabindex: 0, 'data-tip': `승점 ${vp}점 (목표 ${g.targetVP}점)\n${mine ? '내 승점 카드까지 더한 점수입니다.' : '공개된 점수입니다. 숨긴 승점 카드는 빠져 있습니다.'}\n마을 1점, 도시 2점, 점수 카드 2점씩.` }, h('b', {}, vp)),
       extras.length ? h('div', { class: 'extras' }, extras) : null,
       says ? h('div', { class: 'bubble' }, says) : null,
@@ -1269,6 +1394,7 @@ function renderSide() {
       h('span', { class: 'goal' }, `${g.variant === 'seafarers' ? SCENARIO_KO[g.scenario] || VARIANT_KO[g.variant] : VARIANT_KO[g.variant] || ''} · 목표 ${g.targetVP}점`),
       g.variant === 'ck'
         ? h('button', { class: 'info', onclick: openCkHelp }, '규칙 설명')
+        : g.variant === 'ep' ? h('button', { class: 'info', onclick: openEpHelp }, '규칙 설명')
         : h('button', { class: 'info', onclick: () => openDevHelp() }, '발전 카드 설명'),
     ),
     h('div', { class: 'hand' }, RES.map((r) =>
@@ -1282,13 +1408,15 @@ function renderSide() {
     myNumbers(),
     // 남은 말 수는 아래 버튼에 적는다. 도시와 기사는 버튼에 없는 것만 여기 남긴다.
     g.variant === 'ck' ? h('div', { class: 'pieces' }, `센 기사 말 ${me.pieces.k2} · 가장 센 기사 말 ${me.pieces.k3} · 손패 한도 ${g.handLimit(ME)}`) : null,
-    g.variant === 'ck' ? ckPanel(myTurn) : h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
+    g.variant === 'ck' ? ckPanel(myTurn)
+      : g.variant === 'ep' ? h('div', { class: 'pieces ep-purse', title: '금화 2개로 자원 1장을 삽니다 (한 턴에 두 번).\n주사위로 자원을 못 받으면 금화 1개를 받습니다.' }, h('b', {}, `🪙 금화 ${me.gold}개`), ` · 개척자 말 ${me.pieces.settler} · 배 말 ${me.pieces.ship}`)
+      : h('div', { class: 'devs' }, devRows.length ? devRows : h('span', { class: 'sub' }, '발전 카드 없음')),
   );
 
   // 행동
   const cost = (c) => h('small', { class: 'cost' }, Object.entries(c).map(([r, n]) => RES_ICON[r].repeat(n)).join(''));
   // 말을 놓는 버튼에는 그 말이 몇 개 남았는지 이름 옆 괄호 안에 적는다
-  const piecesLeft = { road: me.pieces.road, settlement: me.pieces.settlement, city: me.pieces.city, ship: me.pieces.ship, knight: me.pieces.k1, wall: me.pieces.wall };
+  const piecesLeft = { road: me.pieces.road, settlement: me.pieces.settlement, city: me.pieces.city, ship: me.pieces.ship, knight: me.pieces.k1, wall: me.pieces.wall, harbor: me.pieces.harbor, epShip: me.pieces.ship, settler: me.pieces.settler };
   const build = (label, m, c, enabled) => {
     const left = piecesLeft[m];
     const counted = Number.isInteger(left);
@@ -1318,7 +1446,30 @@ function renderSide() {
       h('button', { class: 'end', disabled: !inMain, onclick: () => act(() => g.endTurn(ME)) }, '⏭ 턴 종료'),
     );
   };
-  const actions = g.variant === 'ck' ? h('div', { class: 'card' }, ckActions()) : h(
+  const epActions = () => {
+    const canAct = myTurn && (g.phase === 'main' || g.phase === 'move');
+    const spots = g.settlerSpots(ME);
+    const picked = mode === 'epMove' ? g.ship(epShip) : null;
+    return h(
+      'div',
+      { class: 'actions' },
+      rollRow(myTurn),
+      build('🛣 도로', 'road', EP_COSTS.road, inMain && g.can(ME, EP_COSTS.road) && g.legalRoads(ME).length > 0),
+      build('🏠 마을', 'settlement', EP_COSTS.settlement, inMain && g.can(ME, EP_COSTS.settlement) && g.legalSettlements(ME).length > 0),
+      build('⚓ 항구 마을', 'harbor', EP_COSTS.harbor, inMain && g.can(ME, EP_COSTS.harbor) && g.legalHarbors(ME).length > 0),
+      build('⛵ 배', 'epShip', EP_COSTS.ship, inMain && me.pieces.ship > 0 && g.can(ME, EP_COSTS.ship) && g.legalShipSpots(ME).length > 0),
+      build('🧍 개척자', 'settler', EP_COSTS.settler, inMain && g.can(ME, EP_COSTS.settler) && spots.harbors.length + spots.ships.length > 0),
+      h('button', { class: mode === 'epMove' ? 'on' : '', disabled: !(canAct && g.movableShips(ME).length), title: `배를 바닷길 따라 한 턴에 ${EP_MOVE}칸 움직입니다.\n배를 움직이기 시작하면 그 턴에는 건설·거래를 못 합니다.`, onclick: () => { epShip = null; mode = mode === 'epMove' ? null : 'epMove'; render(); } }, h('span', {}, '🧭 배 이동'), h('small', { class: 'cost' }, '건설·거래 뒤에')),
+      picked && picked.owner === ME && !picked.boosted
+        ? h('button', { class: 'wide', disabled: me.res.wool < 1, onclick: () => epAct(() => g.boostShip(ME, picked.id)) }, `💨 고른 배 ${EP_BOOST}칸 더 가기 (양모 1장)`)
+        : null,
+      h('button', { disabled: !inMain, onclick: openBankTrade }, '🏦 은행 3:1'),
+      h('button', { disabled: !inMain, onclick: openGoldTrade }, `🪙 금화 거래 (${me.gold})`),
+      h('button', { class: 'wide', disabled: !inMain, onclick: openPlayerTrade }, '🤝 플레이어 거래'),
+      h('button', { class: 'wide end', disabled: !canAct, onclick: () => act(() => g.endTurn(ME)) }, '⏭ 턴 종료'),
+    );
+  };
+  const actions = g.variant === 'ck' ? h('div', { class: 'card' }, ckActions()) : g.variant === 'ep' ? h('div', { class: 'card' }, epActions()) : h(
     'div',
     { class: 'card' },
     h(
@@ -1448,6 +1599,43 @@ function openCardHelp(card) {
     h('p', { class: 'sub' }, `${TRACK_KO[c.track]} 진보 카드`),
     h('p', {}, c.help),
     h('button', { onclick: close }, '닫기')));
+}
+
+function openEpHelp() {
+  const rules = [
+    ['목표', '먼저 승점 8점을 모으면 이깁니다. 마을은 1점, 항구 마을은 2점입니다. 시작할 때 3점입니다.'],
+    ['없는 것', '도시, 발전 카드, 도둑, 항구 토큰, 가장 긴 도로와 최대 기사단 점수가 없습니다. 7이 나오면 7장을 넘게 든 사람만 절반을 버립니다.'],
+    ['금화', '주사위로 자원을 하나도 못 받은 사람은 금화 1개를 받습니다 (7은 빼고). 금화 2개로 자원 1장을 살 수 있고, 한 턴에 두 번까지입니다. 같은 자원 3장을 금화 1개로 바꿀 수도 있습니다.'],
+    ['은행', '항구가 없습니다. 언제나 같은 자원 3장을 다른 자원 1장으로 바꿉니다.'],
+    ['턴의 순서', '주사위 → 건설과 거래 → 배 이동. 배를 움직이기 시작하면 그 턴에는 건설과 거래를 더 못 합니다.'],
+    ['항구 마을', '곡물 2, 광석 2로 바다에 닿은 내 마을을 항구 마을로 바꿉니다. 자원은 마을처럼 1장만 받습니다. 배를 짓고 개척자를 두는 곳입니다.'],
+    ['배', '목재 1, 양모 1. 내 항구 마을 옆 바닷길에 놓습니다. 한 턴에 4칸 움직이고, 양모 1장을 내면 그 배만 2칸 더 갑니다. 한 바닷길에는 두 척까지 설 수 있습니다. 사람마다 3척까지입니다.'],
+    ['개척자', '마을과 같은 값(벽돌·목재·양모·곡물)입니다. 내 항구 마을에 두거나, 항구 마을 옆에 있는 내 빈 배에 바로 태웁니다. 개척자를 실은 배의 끝이 땅의 꼭짓점을 가리키면, 배와 개척자를 돌려놓고 그 자리에 마을을 공짜로 세웁니다. 이웃한 자리에 마을이 있으면 안 됩니다.'],
+    ['발견', '배를 움직인 뒤 배 끝이 가려진 타일의 꼭짓점을 가리키면 그 타일을 뒤집습니다. 땅이면 숫자 토큰을 놓고 그 자원 1장을 받습니다. 바다면 금화 2개를 받습니다. 발견한 배는 그 턴에 더 움직이지 못합니다.'],
+    ['새 땅의 도로와 마을', '가려진 타일 옆에는 도로도 마을도 못 짓습니다. 새 땅의 첫 마을은 개척자 배로만 세웁니다. 그 뒤로는 도로를 이어 마을을 지어도 됩니다.'],
+  ];
+  openModal('ep-help', '🧭 탐험가와 해적 「육지다!」 규칙', (close) => h('div', {},
+    h('div', { class: 'help-list' }, rules.map(([title, text]) => h('section', { class: 'help-item' }, h('h4', {}, title), h('p', {}, text)))),
+    h('button', { onclick: close }, '닫기')));
+}
+
+function openGoldTrade() {
+  openModal('gold-trade', '🪙 금화 거래', (close) => {
+    const me = game.players[ME];
+    const run = (fn) => () => {
+      const r = fn();
+      if (!r.ok) return toast(r.error);
+      finish(close);
+      return undefined;
+    };
+    return h('div', {},
+      h('p', { class: 'sub' }, `내 금화 ${me.gold}개 · 이번 턴에 금화로 산 횟수 ${game.goldBuys}/2`),
+      h('b', {}, '금화 2개 → 자원 1장'),
+      h('div', { class: 'row' }, RES.map((r) => h('button', { class: 'res-btn', disabled: me.gold < 2 || game.goldBuys >= 2 || game.bank[r] < 1, onclick: run(() => game.goldTrade(ME, r)) }, `${RES_ICON[r]} ${RES_KO[r]}`))),
+      h('b', {}, '같은 자원 3장 → 금화 1개'),
+      h('div', { class: 'row' }, RES.map((r) => h('button', { class: 'res-btn', disabled: me.res[r] < 3, onclick: run(() => game.buyGold(ME, r)) }, `${RES_ICON[r]} ${RES_KO[r]} (${me.res[r]}장)`))),
+      h('button', { onclick: close }, '닫기'));
+  });
 }
 
 function openCkHelp() {
@@ -2022,6 +2210,7 @@ function scoreTable() {
   const cols = [
     ['마을', (p) => count(p, 'settlement')],
     ['도시', (p) => count(p, 'city') * 2],
+    ['항구 마을', (p) => count(p, 'harbor') * 2],
     [g.variant === 'seafarers' ? '최장교역로' : '최장도로', (p) => (g.longestHolder === p ? 2 : 0)],
     ['최대기사단', (p) => (g.armyHolder === p ? 2 : 0)],
     ['점수 카드', (p) => g.vpCards(p) + (ck ? g.players[p].vp.length : 0)],
@@ -2232,7 +2421,7 @@ function placeBank() {
   const box = $('#board-box').getBoundingClientRect();
   if (!ctm || !box.width) return;
   const B = game.board;
-  const land = new Set(B.hexes.filter((x) => x.terrain !== 'sea' && x.terrain !== 'fog').map((x) => x.id));
+  const land = new Set(B.hexes.filter((x) => x.terrain !== 'sea' && x.terrain !== 'fog' && x.terrain !== 'unknown').map((x) => x.id));
   const at = (x, y) => new DOMPoint(x * S, y * S).matrixTransform(ctm);
   const pts = [
     ...Object.values(B.vertices).filter((v) => v.hexes.some((id) => land.has(id))).map((v) => at(v.x, v.y)),

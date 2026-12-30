@@ -58,8 +58,8 @@ button.on { outline: 3px solid var(--accent); outline-offset: 1px; }
 .opt h3 { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .seg button { display: flex; flex-direction: column; gap: 3px; padding: 12px 10px; border-radius: 10px; }
-.seg button b { font-size: 17px; }
-.seg button small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.seg button b { font-size: 17px; word-break: keep-all; }
+.seg button small { font-size: 12px; font-weight: 500; color: var(--muted); word-break: keep-all; }
 .seg button.sel { background: var(--paper-hi); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 button.resume { display: flex; flex-direction: column; gap: 3px; padding: 12px; border-radius: 10px; background: linear-gradient(#56996a, #3c7a4d); border-color: #25502f; color: #f4ffe9; }
 button.resume:hover:not(:disabled) { background: linear-gradient(#62a876, #448756); }

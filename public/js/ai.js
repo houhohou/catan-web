@@ -1,6 +1,7 @@
 // 카탄 AI. aiStep(game)을 부를 때마다 행동 하나를 실행한다.
 import { RES, COSTS, PIPS } from './game.js';
 import { COM, ALL, TRACKS, TRACK_COM, CK_COSTS, PROGRESS } from './cities-knights.js';
+import { explorersAiStep } from './explorers-ai.js';
 
 const RES_W = { brick: 1, lumber: 1, wool: 0.85, grain: 1.1, ore: 1.1 };
 
@@ -345,6 +346,7 @@ export function aiEvaluateTrade(game, q, from, give, get) {
 export function aiStep(game) {
   const p = game.waitingFor();
   if (p < 0 || !game.players[p].isAI) return false;
+  if (game.variant === 'ep') return explorersAiStep(game);
   if (game.variant === 'ck') {
     if (game.phase === 'pending') return ckPending(game, p);
     if (game.phase === 'main') return ckMain(game, p);
